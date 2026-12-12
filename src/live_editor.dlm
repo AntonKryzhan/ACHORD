@@ -1,6 +1,9 @@
 module chordlike.live_editor
 native {
-    record Editor repr(C) { window: Window; width: USize; height: USize; status: U32; }
+    record Editor repr(C) { window: Window; width: USize; height: USize; status: U32; scene: Buffer<U64>; base_end: USize; cached_page: U32; cached_status: U32; }
+    // Pop at clip depth zero is a no-op in the stock DLM rasterizer. The
+    // pinned native cache adapter uses it as a display-list group boundary.
+    fn scene_mark(scene: &mut Buffer<U64>) -> Unit { push(scene,U64(6)); }
     fn add_rect(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, h: USize, r: USize, color: U64) -> Unit {
         push(scene,U64(3));push(scene,cast<U64>(x)*U64(16));push(scene,cast<U64>(y)*U64(16));
         push(scene,cast<U64>(w)*U64(16));push(scene,cast<U64>(h)*U64(16));push(scene,cast<U64>(r)*U64(16));
@@ -107,10 +110,12 @@ native {
             add_line(scene,x+6,y+h-3,x+w-6,y+h-3,1,U64(1752662271));
         }
     }
-    fn add_fader(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, value: F64, accent: U64) -> Unit {
-        let filled: USize=cast<USize>(floor(cast<F64>(w)*value+0.5));
+    fn fader_base(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize) -> Unit {
         add_rect(scene,x,y,w,8,2,U64(1398893311));
         add_rect(scene,x+1,y+1,w-2,6,2,U64(303768319));
+    }
+    fn fader_value(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, value: F64, accent: U64) -> Unit {
+        let filled: USize=cast<USize>(floor(cast<F64>(w)*value+0.5));
         if filled>0 { add_rect(scene,x,y+2,filled,4,1,accent); }
         add_rect(scene,x+filled-5,y-6,10,20,2,U64(657668863));
         metal_gradient(scene,x+filled-4,y-5,8,18,2,U64(4059363071),U64(1954646783));
@@ -217,7 +222,7 @@ native {
         if index==52 { return "Pinna cues / transient protection"; }
         return "Protect vocals and the central image";
     }
-    fn ui_spatial(scene: &mut Buffer<U64>, input: &ForeignBuffer<F64>) -> Unit {
+    fn ui_spatial(scene: &mut Buffer<U64>, input: &ForeignBuffer<F64>, dynamic: Bool) -> Unit {
         let enabled: Bool=input[48]>=0.5;
         let text: U64=U64(607403775);
         let dim: U64=U64(1095851007);
@@ -225,58 +230,75 @@ native {
         let mapDim: U64=U64(2444082431);
         let mut accent: U64=U64(2123801855);
         if enabled { accent=U64(1540423679); }
-        metal_plate(scene,18,84,554,604,14);
-        screw(scene,556,100);
-        add_text(scene,40,107,30,text,"Soundstage");
-        add_text(scene,41,154,12,dim,"BINAURAL / VIRTUAL ROOM MAP");
-        recessed_display(scene,40,186,510,463,10);
-        add_rect(scene,79,409,432,1,0,U64(961766143));
-        add_rect(scene,295,231,1,355,0,U64(961766143));
-        let rx: USize=70+154*percent(input[50])/100;
-        let ry: USize=44+114*percent(input[51])/100;
-        let mut outer: U64=U64(641617407);
-        let mut middle: U64=U64(759782399);
-        let mut inner: U64=U64(810377471);
-        if enabled { outer=U64(373184767);middle=U64(593263359);inner=U64(830447359); }
-        add_ellipse(scene,295,409,rx,ry,outer);
-        add_ellipse(scene,295,409,rx*3/4,ry*3/4,middle);
-        add_ellipse(scene,295,409,rx/2,ry/2,inner);
-        // Fixed virtual loudspeaker directions; the ellipse is a control map, not source tracking.
-        add_line(scene,195,309,295,409,2,accent);
-        add_line(scene,395,309,295,409,2,accent);
-        let reflectX: USize=rx/2+84;
-        let reflectY: USize=409-ry/3;
-        add_line(scene,195,309,295-reflectX,reflectY,1,mapDim);
-        add_line(scene,295-reflectX,reflectY,295,409,1,mapDim);
-        add_line(scene,395,309,295+reflectX,reflectY,1,mapDim);
-        add_line(scene,295+reflectX,reflectY,295,409,1,mapDim);
-        glass_lamp(scene,195,309,9,enabled);
-        glass_lamp(scene,395,309,9,enabled);
-        add_text(scene,188,282,12,mapText,"L");
-        add_text(scene,388,282,12,mapText,"R");
-        glass_lamp(scene,295,409,10,enabled);
-        add_text(scene,262,431,11,mapText,"LISTENER");
-        add_text(scene,269,210,11,mapDim,"FRONT");
-        add_text(scene,270,599,11,mapDim,"REAR");
-        add_text(scene,65,667,10,dim,"LEFT");
-        add_text(scene,478,667,10,dim,"RIGHT");
-        add_text(scene,262,667,10,dim,"CENTER");
+        if !dynamic {
+            metal_plate(scene,18,84,554,604,14);
+            screw(scene,556,100);
+            add_text(scene,40,107,30,text,"Soundstage");
+            add_text(scene,41,154,12,dim,"BINAURAL / VIRTUAL ROOM MAP");
+            recessed_display(scene,40,186,510,463,10);
+            add_rect(scene,79,409,432,1,0,U64(961766143));
+            add_rect(scene,295,231,1,355,0,U64(961766143));
+        }
+        if dynamic {
+            let rx: USize=70+154*percent(input[50])/100;
+            let ry: USize=44+114*percent(input[51])/100;
+            let mut outer: U64=U64(641617407);
+            let mut middle: U64=U64(759782399);
+            let mut inner: U64=U64(810377471);
+            if enabled { outer=U64(373184767);middle=U64(593263359);inner=U64(830447359); }
+            add_ellipse(scene,295,409,rx,ry,outer);
+            add_ellipse(scene,295,409,rx*3/4,ry*3/4,middle);
+            add_ellipse(scene,295,409,rx/2,ry/2,inner);
+            scene_mark(scene);
+            // Fixed virtual loudspeaker directions; the ellipse is a control map, not source tracking.
+            add_line(scene,195,309,295,409,2,accent);
+            add_line(scene,395,309,295,409,2,accent);
+            let reflectX: USize=rx/2+84;
+            let reflectY: USize=409-ry/3;
+            add_line(scene,195,309,295-reflectX,reflectY,1,mapDim);
+            add_line(scene,295-reflectX,reflectY,295,409,1,mapDim);
+            add_line(scene,395,309,295+reflectX,reflectY,1,mapDim);
+            add_line(scene,295+reflectX,reflectY,295,409,1,mapDim);
+            scene_mark(scene);
+            glass_lamp(scene,195,309,9,enabled);
+            glass_lamp(scene,395,309,9,enabled);
+            add_text(scene,188,282,12,mapText,"L");
+            add_text(scene,388,282,12,mapText,"R");
+            glass_lamp(scene,295,409,10,enabled);
+            add_text(scene,262,431,11,mapText,"LISTENER");
+            add_text(scene,269,210,11,mapDim,"FRONT");
+            add_text(scene,270,599,11,mapDim,"REAR");
+            add_text(scene,65,667,10,dim,"LEFT");
+            add_text(scene,478,667,10,dim,"RIGHT");
+            add_text(scene,262,667,10,dim,"CENTER");
+            scene_mark(scene);
+        }
 
-        metal_plate(scene,594,84,412,60,10);
-        add_text(scene,615,105,14,text,"Binaural processing");
-        let mut state: Utf8="OFF";
-        if enabled { state="ON"; }
-        metal_button(scene,921,96,66,34,8,enabled);
-        let mut ink: U64=U64(641155327);if enabled { ink=U64(3774283775); }
-        add_text(scene,938,105,12,ink,state);
+        if !dynamic {
+            metal_plate(scene,594,84,412,60,10);
+            add_text(scene,615,105,14,text,"Binaural processing");
+        }
+        if dynamic {
+            let mut state: Utf8="OFF";
+            if enabled { state="ON"; }
+            metal_button(scene,921,96,66,34,8,enabled);
+            let mut ink: U64=U64(641155327);if enabled { ink=U64(3774283775); }
+            add_text(scene,938,105,12,ink,state);
+            scene_mark(scene);
+        }
         for index in 49..54 {
             let y: USize=155+(index-49)*106;
             let level: USize=percent(input[index]);
-            metal_plate(scene,594,y,412,92,10);
-            add_text(scene,615,y+10,17,text,title_for(index));
-            fit_text(scene,615,y+35,370,12,dim,spatial_caption(index));
-            add_fader(scene,615,y+65,320,input[index],accent);
-            add_percent(scene,949,y+62,level,text);
+            if !dynamic {
+                metal_plate(scene,594,y,412,92,10);
+                add_text(scene,615,y+10,17,text,title_for(index));
+                fit_text(scene,615,y+35,370,12,dim,spatial_caption(index));
+                fader_base(scene,615,y+65,320);
+            } else {
+                fader_value(scene,615,y+65,320,input[index],accent);
+                add_percent(scene,949,y+62,level,text);
+                scene_mark(scene);
+            }
         }
     }
     record Control repr(C) { x: USize; y: USize; w: USize; h: USize; kind: USize; }
@@ -560,11 +582,14 @@ native {
         add_text(scene,x+18,y+12,15,U64(642011647),label);
         screw(scene,x+w-16,y+16);
     }
-    fn draw_control(scene: &mut Buffer<U64>, c: &Control, index: USize, value: F64) -> Unit {
+    fn draw_control(scene: &mut Buffer<U64>, c: &Control, index: USize, value: F64, dynamic: Bool) -> Unit {
         if c.kind==1 {
+            if dynamic {
+                fit_text(scene,c.x+10,c.y+31,c.w-42,14,U64(3639869439),choice_text(index,value));
+                return;
+            }
             fit_text(scene,c.x,c.y,c.w,14,U64(927289087),control_title(index));
             recessed_display(scene,c.x,c.y+22,c.w,33,6);
-            fit_text(scene,c.x+10,c.y+31,c.w-42,14,U64(3639869439),choice_text(index,value));
             add_rect(scene,c.x+c.w-31,c.y+25,1,27,0,U64(1399420671));
             glass_lamp(scene,c.x+c.w-17,c.y+38,10,true);
             add_line(scene,c.x+c.w-23,c.y+35,c.x+c.w-17,c.y+41,2,U64(4026269695));
@@ -575,41 +600,49 @@ native {
             let mut cy: USize=c.y+60;
             let mut radius: USize=32;
             if index>=44 && index<=47 { cy=c.y+91;radius=52; }
-            center_text(scene,c.x+8,c.y,c.w-16,14,U64(927289087),control_title(index));
-            // Machined recess, dark knurled wheel and spun aluminum cap.
-            add_ellipse(scene,cx,cy+2,radius+3,radius+3,U64(1651340543));
-            metal_disc(scene,cx,cy,radius+2,U64(910248703),U64(4059362815));
-            add_ellipse(scene,cx,cy,radius,radius,U64(286859519));
-            add_arc(scene,cx,cy,radius+6,1.0,U64(1398893567));
-            add_arc(scene,cx,cy,radius+6,value,U64(379309055));
-            for k in 0..24 {
-                let a: F64=6.283185307179586*cast<F64>(k)/24.0;
-                let px: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius-3)*sin(a)+0.5));
-                let py: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius-3)*cos(a)+0.5));
-                let qx: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius-7)*sin(a)+0.5));
-                let qy: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius-7)*cos(a)+0.5));
-                add_line(scene,px,py,qx,qy,1,U64(1668446975));
+            if !dynamic {
+                center_text(scene,c.x+8,c.y,c.w-16,14,U64(927289087),control_title(index));
+                // Machined recess, dark knurled wheel and spun aluminum cap.
+                add_ellipse(scene,cx,cy+2,radius+3,radius+3,U64(1651340543));
+                metal_disc(scene,cx,cy,radius+2,U64(910248703),U64(4059362815));
+                add_ellipse(scene,cx,cy,radius,radius,U64(286859519));
+                add_arc(scene,cx,cy,radius+6,1.0,U64(1398893567));
+                for k in 0..24 {
+                    let a: F64=6.283185307179586*cast<F64>(k)/24.0;
+                    let px: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius-3)*sin(a)+0.5));
+                    let py: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius-3)*cos(a)+0.5));
+                    let qx: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius-7)*sin(a)+0.5));
+                    let qy: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius-7)*cos(a)+0.5));
+                    add_line(scene,px,py,qx,qy,1,U64(1668446975));
+                }
+                metal_disc(scene,cx,cy,radius-9,U64(3099773183),U64(1112496127));
+                spun_cap(scene,cx,cy,radius-11);
+            } else {
+                add_arc(scene,cx,cy,radius+6,value,U64(379309055));
+                let a: F64=-2.356194490192345+4.71238898038469*value;
+                let x0: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius/2)*sin(a)+0.5));
+                let y0: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius/2)*cos(a)+0.5));
+                let x1: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius-5)*sin(a)+0.5));
+                let y1: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius-5)*cos(a)+0.5));
+                // The pointer is a milled dark slot with a bright edge.
+                add_line(scene,x0,y0,x1,y1,4,U64(641089535));
+                add_line(scene,x0,y0,x1,y1,2,U64(3858431999));
+                add_value(scene,cx,cy+radius+13,index,value);
             }
-            metal_disc(scene,cx,cy,radius-9,U64(3099773183),U64(1112496127));
-            spun_cap(scene,cx,cy,radius-11);
-            let a: F64=-2.356194490192345+4.71238898038469*value;
-            let x0: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius/2)*sin(a)+0.5));
-            let y0: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius/2)*cos(a)+0.5));
-            let x1: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius-5)*sin(a)+0.5));
-            let y1: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius-5)*cos(a)+0.5));
-            // The pointer is a milled dark slot with a bright edge.
-            add_line(scene,x0,y0,x1,y1,4,U64(641089535));
-            add_line(scene,x0,y0,x1,y1,2,U64(3858431999));
-            add_value(scene,cx,cy+radius+13,index,value);
         }
         if c.kind==5 {
-            fit_text(scene,c.x,c.y,c.w,14,U64(927289087),control_title(index));
+            if !dynamic {
+                fit_text(scene,c.x,c.y,c.w,14,U64(927289087),control_title(index));
+                fader_base(scene,c.x+12,c.y+38,c.w-24);
+                return;
+            }
             let mut position: F64=value;
             if (index==20 || index==21) && value>0.0 {position=exp(log(value)*0.4);}
-            add_fader(scene,c.x+12,c.y+38,c.w-24,position,U64(308972799));
+            fader_value(scene,c.x+12,c.y+38,c.w-24,position,U64(308972799));
             add_value(scene,c.x+c.w/2,c.y+70,index,value);
         }
         if c.kind==3 || c.kind==4 {
+            if dynamic != (c.kind==3) { return; }
             let selected: Bool=c.kind==3 && value>=0.5;
             let mut labelColor: U64=U64(607403775);
             if selected { labelColor=U64(3874814975); }
@@ -632,54 +665,57 @@ native {
             }
         }
     }
-    fn draw_dsp(scene: &mut Buffer<U64>, input: &ForeignBuffer<F64>, page: U32, status: U32) -> Unit {
-        if page==U32(0) {
-            panel(scene,18,84,988,175,"RECONSTRUCTION");
-            add_text(scene,38,215,13,U64(927289087),"LIVE reconstruction / oversampling and DAC filter");
-            panel(scene,18,270,988,173,"TONE");
-            panel(scene,18,454,315,246,"DAC");
-            panel(scene,344,454,662,246,"VALVE");
-        }
-        if page==U32(2) {
-            panel(scene,18,84,988,180,"3-BAND / ROUTING");
-            panel(scene,18,272,318,428,"LOW");
-            panel(scene,348,272,318,428,"MID");
-            panel(scene,678,272,328,428,"HIGH");
-        }
-        if page==U32(3) {
-            panel(scene,18,84,988,222,"PRESETS");
-            add_text(scene,38,120,13,U64(927289087),"ACHORD settings / .chordpreset");
-            let mut msg: Utf8="Save or load all settings, including Soundstage.";
-            if status==U32(1) { msg="Preset saved."; }
-            if status==U32(2) { msg="Preset loaded."; }
-            if status==U32(3) { msg="Preset save failed."; }
-            if status==U32(4) { msg="Invalid preset or read error."; }
-            if status==U32(5) { msg="Exact: +12 dB output; clipping possible."; }
-            if status==U32(6) { msg="Safer: auto match and -1 dB peak ceiling."; }
-            if status==U32(7) { msg="File dialog failed."; }
-            add_text(scene,38,228,16,U64(422262527),msg);
-            add_text(scene,38,265,13,U64(927289087),"Original JUCE presets and DLM Soundstage settings are supported.");
-            panel(scene,18,320,988,205,"OUTPUT");
-            panel(scene,18,540,988,160,"VALVE HARMONICS (dBc) / OFFLINE");
-        }
-        if page==U32(4) {
-            panel(scene,18,84,988,314,"COLOR");
-            add_text(scene,38,124,13,U64(927289087),"Creative reconstruction and DAC voicing");
-            center_text(scene,54,354,184,12,U64(927289087),"Signal definition");
-            center_text(scene,295,354,184,12,U64(927289087),"Phase contour");
-            center_text(scene,536,354,184,12,U64(927289087),"HF filter depth");
-            center_text(scene,777,354,184,12,U64(927289087),"DAC pulse color");
-            panel(scene,18,412,988,288,"MODES");
-            add_text(scene,38,538,13,U64(927289087),"Filter and Pulse Study are shared with MAIN.");
-            add_text(scene,38,576,13,U64(927289087),"Phase Motion follows Reconstruction Phase.");
-            add_text(scene,38,604,13,U64(927289087),"HF Tone follows the selected Filter.");
+    fn draw_dsp(scene: &mut Buffer<U64>, input: &ForeignBuffer<F64>, page: U32, status: U32, dynamic: Bool) -> Unit {
+        if !dynamic {
+            if page==U32(0) {
+                panel(scene,18,84,988,175,"RECONSTRUCTION");
+                add_text(scene,38,215,13,U64(927289087),"LIVE reconstruction / oversampling and DAC filter");
+                panel(scene,18,270,988,173,"TONE");
+                panel(scene,18,454,315,246,"DAC");
+                panel(scene,344,454,662,246,"VALVE");
+            }
+            if page==U32(2) {
+                panel(scene,18,84,988,180,"3-BAND / ROUTING");
+                panel(scene,18,272,318,428,"LOW");
+                panel(scene,348,272,318,428,"MID");
+                panel(scene,678,272,328,428,"HIGH");
+            }
+            if page==U32(3) {
+                panel(scene,18,84,988,222,"PRESETS");
+                add_text(scene,38,120,13,U64(927289087),"ACHORD settings / .chordpreset");
+                let mut msg: Utf8="Save or load all settings, including Soundstage.";
+                if status==U32(1) { msg="Preset saved."; }
+                if status==U32(2) { msg="Preset loaded."; }
+                if status==U32(3) { msg="Preset save failed."; }
+                if status==U32(4) { msg="Invalid preset or read error."; }
+                if status==U32(5) { msg="Exact: +12 dB output; clipping possible."; }
+                if status==U32(6) { msg="Safer: auto match and -1 dB peak ceiling."; }
+                if status==U32(7) { msg="File dialog failed."; }
+                add_text(scene,38,228,16,U64(422262527),msg);
+                add_text(scene,38,265,13,U64(927289087),"Original JUCE presets and DLM Soundstage settings are supported.");
+                panel(scene,18,320,988,205,"OUTPUT");
+                panel(scene,18,540,988,160,"VALVE HARMONICS (dBc) / OFFLINE");
+            }
+            if page==U32(4) {
+                panel(scene,18,84,988,314,"COLOR");
+                add_text(scene,38,124,13,U64(927289087),"Creative reconstruction and DAC voicing");
+                center_text(scene,54,354,184,12,U64(927289087),"Signal definition");
+                center_text(scene,295,354,184,12,U64(927289087),"Phase contour");
+                center_text(scene,536,354,184,12,U64(927289087),"HF filter depth");
+                center_text(scene,777,354,184,12,U64(927289087),"DAC pulse color");
+                panel(scene,18,412,988,288,"MODES");
+                add_text(scene,38,538,13,U64(927289087),"Filter and Pulse Study are shared with MAIN.");
+                add_text(scene,38,576,13,U64(927289087),"Phase Motion follows Reconstruction Phase.");
+                add_text(scene,38,604,13,U64(927289087),"HF Tone follows the selected Filter.");
+            }
         }
         for i in 0..59 {
             let c: Control=layout(page,i);
             if c.kind!=0 {
                 let mut value: F64=0.0;
                 if i<48 { value=input[i]; }
-                draw_control(scene,&c,i,value);
+                draw_control(scene,&c,i,value,dynamic);
+                if dynamic && c.kind!=4 { scene_mark(scene); }
             }
         }
     }
@@ -721,55 +757,66 @@ native {
             } else {add_text(scene,x,626,13,U64(927289087),"Valve off");}
         }
     }
-    fn ui_paint(e: &mut Editor, input: ForeignBuffer<F64>, page: U32, count: USize) -> Unit {
-        let mut scene: Buffer<U64> = buffer<U64>(0);
-        add_rect(&mut scene,0,0,1024,736,0,U64(573322239));
-        metal_gradient(&mut scene,0,0,1024,68,0,U64(3773229567),U64(2628301055));
-        add_rect(&mut scene,0,0,1024,2,0,U64(4076205823));
-        add_rect(&mut scene,0,66,1024,2,0,U64(219487487));
-        add_text(&mut scene,20,17,25,U64(4109891839),"ACHORD");
-        add_text(&mut scene,20,16,25,U64(641155327),"ACHORD");
+    fn ui_base(scene: &mut Buffer<U64>, input: &ForeignBuffer<F64>, page: U32, status: U32) -> Unit {
+        add_rect(scene,0,0,1024,736,0,U64(573322239));
+        metal_gradient(scene,0,0,1024,68,0,U64(3773229567),U64(2628301055));
+        add_rect(scene,0,0,1024,2,0,U64(4076205823));
+        add_rect(scene,0,66,1024,2,0,U64(219487487));
+        add_text(scene,20,17,25,U64(4109891839),"ACHORD");
+        add_text(scene,20,16,25,U64(641155327),"ACHORD");
 
         let tab0: Bool=page==U32(0);
         let mut ink0: U64=U64(607403775);
         if tab0 { ink0=U64(3824680959); }
-        metal_button(&mut scene,402,12,100,42,7,tab0);
-        add_text(&mut scene,416,26,13,ink0,"MAIN");
+        metal_button(scene,402,12,100,42,7,tab0);
+        add_text(scene,416,26,13,ink0,"MAIN");
         let tab2: Bool=page==U32(2);
         let mut ink2: U64=U64(607403775);
         if tab2 { ink2=U64(3824680959); }
-        metal_button(&mut scene,510,12,100,42,7,tab2);
-        add_text(&mut scene,524,26,13,ink2,"3-BAND");
+        metal_button(scene,510,12,100,42,7,tab2);
+        add_text(scene,524,26,13,ink2,"3-BAND");
         let tab3: Bool=page==U32(3);
         let mut ink3: U64=U64(607403775);
         if tab3 { ink3=U64(3824680959); }
-        metal_button(&mut scene,618,12,100,42,7,tab3);
-        add_text(&mut scene,632,26,13,ink3,"OUTPUT");
+        metal_button(scene,618,12,100,42,7,tab3);
+        add_text(scene,632,26,13,ink3,"OUTPUT");
         let tab4: Bool=page==U32(4);
         let mut ink4: U64=U64(607403775);
         if tab4 { ink4=U64(3824680959); }
-        metal_button(&mut scene,726,12,100,42,7,tab4);
-        add_text(&mut scene,740,26,13,ink4,"COLOR");
+        metal_button(scene,726,12,100,42,7,tab4);
+        add_text(scene,740,26,13,ink4,"COLOR");
         let tab1: Bool=page==U32(1);
         let mut ink1: U64=U64(607403775);
         if tab1 { ink1=U64(3824680959); }
-        metal_button(&mut scene,834,12,172,42,7,tab1);
-        add_text(&mut scene,848,26,13,ink1,"SOUNDSTAGE");
-        if page==U32(1) { ui_spatial(&mut scene,&input); }
-        else { draw_dsp(&mut scene,&input,page,e.status); }
-        if page==U32(3) {draw_harmonics(&mut scene,&input,count);}
-        metal_gradient(&mut scene,0,712,1024,24,0,U64(1011438335),U64(404826623));
-        add_rect(&mut scene,0,712,1024,1,0,U64(1752662271));
-        add_text(&mut scene,22,718,11,U64(3369920255),"VST3  /  173 SAMPLES LATENCY");
-        window_scene(&e.window,&scene,e.width,e.height,e.width,1024);
+        metal_button(scene,834,12,172,42,7,tab1);
+        add_text(scene,848,26,13,ink1,"SOUNDSTAGE");
+        if page==U32(1) { ui_spatial(scene,input,false); }
+        else { draw_dsp(scene,input,page,status,false); }
+        metal_gradient(scene,0,712,1024,24,0,U64(1011438335),U64(404826623));
+        add_rect(scene,0,712,1024,1,0,U64(1752662271));
+        add_text(scene,22,718,11,U64(3369920255),"VST3  /  173 SAMPLES LATENCY");
+        scene_mark(scene);
+    }
+    fn ui_paint(e: &mut Editor, input: ForeignBuffer<F64>, page: U32, count: USize) -> Unit {
+        if e.cached_page!=page || e.cached_status!=e.status || e.base_end==0 {
+            e.base_end=0;
+            resize(&mut e.scene,0);
+            ui_base(&mut e.scene,&input,page,e.status);
+            e.base_end=len(&e.scene);
+            e.cached_page=page;e.cached_status=e.status;
+        } else { resize(&mut e.scene,e.base_end); }
+        if page==U32(1) { ui_spatial(&mut e.scene,&input,true); }
+        else { draw_dsp(&mut e.scene,&input,page,e.status,true); }
+        if page==U32(3) {draw_harmonics(&mut e.scene,&input,count);scene_mark(&mut e.scene);}
+        window_scene(&e.window,&e.scene,e.width,e.height,e.width,1024);
     }
     export unsafe fn live_ui_create(parent: USize) -> OpaqueHandle {
-        let editor: Box<Editor> = box<Editor>(Editor(window_child(parent,"ACHORD",1024,736),1024,736,U32(0)));
+        let editor: Box<Editor> = box<Editor>(Editor(window_child(parent,"ACHORD",1024,736),1024,736,U32(0),buffer<U64>(0),0,U32(5),U32(0)));
         return handle(into_raw(move editor));
     }
     // The Win32 VST3 adapter may own the child HWND while DLM owns its renderer.
     export unsafe fn live_ui_attach(surface: USize) -> OpaqueHandle {
-        let editor: Box<Editor> = box<Editor>(Editor(window_attach(surface,1024,736),1024,736,U32(0)));
+        let editor: Box<Editor> = box<Editor>(Editor(window_attach(surface,1024,736),1024,736,U32(0),buffer<U64>(0),0,U32(5),U32(0)));
         return handle(into_raw(move editor));
     }
     export unsafe fn live_ui_handle(h: OpaqueHandle) -> USize {

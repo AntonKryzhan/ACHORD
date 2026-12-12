@@ -7,6 +7,7 @@ The test creates a visible host parent HWND, checks rendered pixels and edits pa
 import ctypes as c
 from pathlib import Path
 import os
+import statistics
 import sys
 import time
 
@@ -184,6 +185,39 @@ def assert_fader(child, controller, index, left, right, y, tab, accent=0x8c6a12)
         user32.ReleaseDC(child, dc)
 
 
+def check_drag_latency(child, controller, index, x, y, tab, right=None):
+    info = ParamInfo()
+    assert method(controller, 9, i32, i32, ptr)(controller, index, c.byref(info)) == 0
+    get = method(controller, 14, c.c_double, u32)
+    set_value = method(controller, 15, i32, u32, c.c_double)
+    assert set_value(controller, info.id, 0.25) == 0
+    user32.SendMessageW(child, 0x0113, 0xD1A3, 0)  # warm cached scene
+    user32.SendMessageW(child, 0x0201, 1, (y << 16) | x)
+    times = []
+    final = 0
+    try:
+        for k in range(1, 25):
+            px, py = (x, y - 3*k) if right is None else (x+(right-x)*k//24, y)
+            final = (py << 16) | px
+            t = time.perf_counter()
+            user32.SendMessageW(child, 0x0200, 1, final)
+            user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
+            times.append((time.perf_counter()-t)*1000)
+            assert not ui_last_error(), ui_last_error()
+    finally:
+        user32.SendMessageW(child, 0x0202, 0, final)
+    assert get(controller, info.id) > 0.5, (tab, index, get(controller, info.id))
+    assert_painted(child, tab)
+    median = statistics.median(times)
+    p95 = sorted(times)[22]
+    print(f'GUI drag: tab={tab}, parameter={index}, median={median:.2f} ms, p95={p95:.2f} ms, max={max(times):.2f} ms', flush=True)
+    # The shared Windows CI runner is not a real-time benchmark. Reject a
+    # return to full-page redraws, without asserting a 60 Hz deadline there.
+    assert median < 50.0 and p95 < 100.0, (tab, index, median, p95)
+    assert set_value(controller, info.id, info.default) == 0
+    user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
+
+
 parent = ptr()
 try:
     assert method(controller, 3, i32, ptr)(controller, None) == 0
@@ -213,9 +247,14 @@ try:
     user32.ShowWindow(parent,5)
     wait_painted(child,402)
     if '--open-only' in sys.argv:
-        for x,tab in ((555,510),(665,618),(775,726),(917,834)):
+        check_drag_latency(child,controller,4,146,364,402)
+        for x,tab,index,px,py,right in ((555,510,24,106,500,None),
+                                        (665,618,43,735,408,951),
+                                        (775,726,44,146,248,None),
+                                        (917,834,50,615,326,935)):
             click(child,x,29)
             wait_painted(child,tab)
+            check_drag_latency(child,controller,index,px,py,tab,right)
         assert method(view,5,i32)(view) == 0
         assert not user32.GetWindow(parent,5), 'Child was not destroyed on detach'
         user32.ShowWindow(parent,0)
@@ -225,7 +264,7 @@ try:
         user32.ShowWindow(parent,5)
         wait_painted(child,834)
         assert method(view,5,i32)(view) == 0
-        print('PASS: Win32 VST3 GUI visible, five tabs rendered, clean detach/reopen')
+        print('PASS: Win32 VST3 GUI visible, five tabs rendered, drag latency checked, clean detach/reopen')
         sys.exit(0)
     assert method(controller, 8, i32)(controller) == 54
     info = ParamInfo()

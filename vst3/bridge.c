@@ -298,6 +298,7 @@ struct View {
     int drag,focused,drag_y;
     double drag_value;
     int dirty,painting,detach_pending,first_frame,attaching;
+    DWORD last_frame_tick;
     int32_t render_width,render_height;
     uint32_t page,preset_status;
     int harmonic_status;
@@ -336,6 +337,7 @@ static void view_unregister_surface(void){
 #endif
 #define CHORD_FIRST_FRAME (WM_APP+0x1A3)
 #define CHORD_HIDE_ICONS (WM_APP+0x1A4)
+#define CHORD_GUI_FRAME_MS 16u
 static const wchar_t view_icons_key[]=L"CHORDlike-LIVE-DLM-DialogIcons";
 /* A NULL icon allows Windows to fall back to the host class/application icon.
  * Supply an explicit transparent AND/XOR icon for both caption and taskbar. */
@@ -421,7 +423,7 @@ static int view_paint(View*v){
     /* UpdateWindow and host callbacks can re-enter onSize while painting.
      * Keep the current editor alive and defer nested draws to its next tick. */
     if(v->painting){v->dirty=1;return 1;}
-    view_add(v);v->painting=1;v->dirty=0;
+    view_add(v);v->painting=1;v->dirty=0;v->last_frame_tick=GetTickCount();
     int ok=0;
     if(!v->first_frame)view_log("first frame","begin",0,0);
     int32_t width=v->width,height=v->height;
@@ -473,6 +475,11 @@ static void view_set(View*v,int index,double value){
     Controller*c=v->controller;value=view_quantize(index,value);
     if(c->values[index]==value)return;
     c->values[index]=value;view_mark_dirty(c);
+    /* Invalidation is coalesced by Win32. The timer guarantees delivery of
+     * the final value; never render synchronously in a mouse callback. */
+    if(v->hwnd&&v->first_frame&&!v->painting&&!v->detach_pending&&
+       (DWORD)(GetTickCount()-v->last_frame_tick)>=CHORD_GUI_FRAME_MS)
+        InvalidateRect(v->hwnd,NULL,FALSE);
     if(c->handler)MC(c->handler,4,R,uint32_t,double)(c->handler,id(index),value);
 }
 static void view_end(View*v){
@@ -765,7 +772,7 @@ static R CALL view_attached(void*i,void*parent,const char*platform){
     v->render_width=1024;v->render_height=736;
     v->first_frame=0;v->detach_pending=0;v->attaching=1;
     if(!view_resize_window(v)){view_report_error("attach size","invalid editor size",0);view_detach(v);return FAIL;}
-    if(!SetTimer(v->hwnd,0xD1A3,40,NULL))view_log("SetTimer","using posted frame and WM_PAINT",GetLastError(),0);
+    if(!SetTimer(v->hwnd,0xD1A3,CHORD_GUI_FRAME_MS,NULL))view_log("SetTimer","using posted frame and WM_PAINT",GetLastError(),0);
     ShowWindow(v->hwnd,SW_SHOWNA);
     v->attaching=0;
     InvalidateRect(v->hwnd,NULL,FALSE);

@@ -54,6 +54,14 @@ function New-DlmObject([string]$name, [string]$relativeSource, [bool]$editor) {
     $object = Join-Path $work ($name + '.o')
     Write-ObjectSource $generated $objectSource $editor
     if ($editor) {
+        # The cache adapter reuses the pinned SDK's exact software rasterizer.
+        $prepare = Join-Path $root 'tools\prepare_editor.py'
+        $launcher = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue
+        if ($launcher) { Invoke-Checked $launcher.Source @('-3',$prepare,$objectSource) }
+        else {
+            $python = (Get-Command python.exe -CommandType Application -ErrorAction Stop).Source
+            Invoke-Checked $python @($prepare,$objectSource)
+        }
         # Keep Win32 callbacks, TLS, SEH/setjmp and the renderer outside whole-program LTO.
         Invoke-Checked $cc @('-std=gnu11','-O2','-fno-lto','-fno-fast-math','-ffp-contract=off','-w','-c',$objectSource,'-o',$object)
     } else {

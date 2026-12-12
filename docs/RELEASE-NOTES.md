@@ -1,15 +1,9 @@
-# ACHORD v0.1.0 — initial public release
+# ACHORD v0.1.1 — GUI Performance Update
 
-ACHORD is Anton Kryzhan's independent stereo VST3 processor and a practical demonstration of the [DLM programming language](https://github.com/AntonKryzhan/DLM).
+- Retain static DLM display lists and rasterized metal panels, knobs and labels per editor.
+- Redraw only the old/new dirty bounds of changed control groups, including the Soundstage map. Keep the original software rasterizer and exact visual style.
+- Reduce the Win32 dirty-frame interval from 40 ms to 16 ms; coalesce mouse-driven invalidations, preserving the existing HWND attach/detach path.
+- Verify drag updates on all five tabs in the required Windows VST3 smoke test.
+- Preserve the audio engine, all 54 factory parameters, VST3 class IDs, latency and preset compatibility.
 
-- Native DLM DSP and brushed-metal five-tab editor, with a thin C VST3/Win32 adapter.
-- 2x–64x reconstruction, BlockDSP, SIMD FIR, DAC coloration and three-band valve modeling.
-- Binaural Soundstage, output level matching, lookahead peak limiter and offline harmonic analysis.
-- All 54 factory settings initialized from the author's Default preset (64x reconstruction, Fast Tubes 16x, three-band valves, Soundstage on).
-- Single self-contained Windows x64 VST3 module in a standard bundle; original VST3 class IDs and `.chordpreset` compatibility preserved.
-
-## Downloads
-
-The **Setup.exe** installs the universal Windows x64 VST3. The ZIP assets provide the same bundle for manual installation, including an optional CPU-specific x86-64-v3 build for compatible AVX2/FMA/BMI CPUs. Close the host before upgrading. No DLM SDK is required to run the plugin. The installer is not a standalone audio player.
-
-The release workflow verifies the Windows build, native editor open/reopen, the VST3 ABI and all factory preset parameters before publication. This is not a certification by Steinberg; high oversampling remains CPU/host dependent. Windows binaries are not code-signed. See the project README for compilation and compatibility details.
+Close the audio host before installing/upgrading, then rescan VST3 plugins. The universal Setup.exe and portable ZIP require no DLM installation; choose the x86-64-v3 ZIP only on compatible CPUs. The release remains gated on the Windows tests. A 16 ms timer is a target, not a universal performance guarantee; cold page changes and resize still require a full scene rebuild. The Windows binaries are not code-signed.

@@ -7,7 +7,7 @@
 [![Language](https://img.shields.io/badge/Language-DLM-168dba?style=flat-square)](https://github.com/AntonKryzhan/DLM)
 ![Format](https://img.shields.io/badge/Format-VST3%20x64-444d56?style=flat-square)
 ![DSP](https://img.shields.io/badge/DSP-2%C3%97--64%C3%97%20oversampling-168dba?style=flat-square)
-![Version](https://img.shields.io/badge/Version-0.1.0-444d56?style=flat-square)
+![Version](https://img.shields.io/badge/Version-0.1.1-444d56?style=flat-square)
 
 [Downloads](https://github.com/AntonKryzhan/ACHORD/releases) · [DLM compiler](https://github.com/AntonKryzhan/DLM) · [Build from source](#build-on-windows) · [Русский](README-RU.md)
 
@@ -21,7 +21,7 @@
 
 ACHORD is an independent stereo VST3 audio effect created by **[Anton Kryzhan](https://github.com/AntonKryzhan)**. It is designed for music playback, headphone listening and creative audio processing: shaping digital reconstruction, adding controlled DAC/valve coloration and expanding the perceived soundstage. The brushed aluminium interface takes inspiration from physical high-end audio equipment.
 
-The project is also a practical example of the **[DLM programming language](https://github.com/AntonKryzhan/DLM)**. Its DSP and complete editor are written in DLM. The small C adapter implements the host-facing VST3 and Win32 interfaces; it does not implement the audio algorithms. No JUCE or separately installed C++ runtime is required by the Windows plugin. DLM's native backend generates C and GCC compiles and links the resulting module.
+The project is also a practical example of the **[DLM programming language](https://github.com/AntonKryzhan/DLM)**. Its DSP and complete editor are written in DLM. The small C adapter implements the host-facing VST3 and Win32 interfaces and the native software scene cache; it does not implement the audio algorithms. No JUCE or separately installed C++ runtime is required by the Windows plugin. DLM's native backend generates C and GCC compiles and links the resulting module.
 
 ACHORD is a software effect, not a physical DAC, circuit-level hardware emulator or an official Chord Electronics product. The hardware references describe design inspiration, not measured hardware equivalence or affiliation.
 
@@ -66,10 +66,10 @@ Open [GitHub Releases](https://github.com/AntonKryzhan/ACHORD/releases) and sele
 
 | Release asset | Use |
 | --- | --- |
-| `ACHORD-v0.1.0-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
-| `ACHORD-v0.1.0-windows-x86_64.zip` | Universal portable VST3 bundle. |
-| `ACHORD-v0.1.0-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
-| `SHA256SUMS-v0.1.0.txt` | SHA-256 integrity verification of the three assets. |
+| `ACHORD-v0.1.1-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
+| `ACHORD-v0.1.1-windows-x86_64.zip` | Universal portable VST3 bundle. |
+| `ACHORD-v0.1.1-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
+| `SHA256SUMS-v0.1.1.txt` | SHA-256 integrity verification of the three assets. |
 
 The `.exe` is an **installer**, not a standalone player. It installs the universal plugin into `C:\Program Files\Common Files\VST3\ACHORD.vst3`. For a portable ZIP, extract the complete `ACHORD.vst3` folder into your host's VST3 directory, retaining its structure:
 
@@ -105,6 +105,8 @@ flowchart TD
 | [`vst3/preset_xml.h`](vst3/preset_xml.h) | Locale-independent, legacy-compatible XML preset handling. |
 | [`include/`](include/) | C ABI headers shared by generated DLM code, the adapter and tests. |
 | [`tests/`](tests/) · [`tools/`](tools/) | ABI/editor and DSP regression tests, performance profiling, build and installer tooling. C++ files are test-only reference harnesses, not runtime dependencies. |
+
+The editor retains a DLM static display list and uses a window-owned raster cache. Only changed value groups are rasterized and composited into the previous frame, using the original DLM software rasterizer. `tools/prepare_editor.py` binds the cache adapter (`vst3/scene_cache.h`) to the pinned SDK's emitted native editor translation unit; no compiler fork or OpenGL context is required. The Win32 dirty-frame timer targets 16 ms. Resize, page changes and cache allocation failure use a full rebuild or the original rendering path. The audio path is unchanged.
 
 The reconstruction hot path uses DLM's `dsp_polyphase_block_f64`, `dsp_fir_phase_f64` and stereo `dsp_biquad_bank_f64`. Up to eight source frames are processed in an internal block (up to 512 oversampled samples per channel at 64×). DSP objects use the optimized LTO/CPU build; the Win32 adapter and DLM editor use a separate conservative build profile. Parameter transitions preserve the established stateful path. Real-time safety is checked with native allocation and partition tests; it is not a formal deadline guarantee.
 
