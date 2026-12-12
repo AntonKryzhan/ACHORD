@@ -19,17 +19,146 @@ native {
         push(scene,U64(0));push(scene,cast<U64>(x0)*U64(16));push(scene,cast<U64>(y0)*U64(16));
         push(scene,U64(1));push(scene,cast<U64>(x1)*U64(16));push(scene,cast<U64>(y1)*U64(16));
     }
-    fn add_arc(scene: &mut Buffer<U64>, cx: USize, cy: USize, r: USize, value: F64, color: U64) -> Unit {
+    fn arc_point(scene: &mut Buffer<U64>, op: U64, x: F64, y: F64, r: F64, a: F64) -> Unit {
+        push(scene,op);
+        push(scene,cast<U64>(floor((x+r*sin(a))*16.0+0.5)));
+        push(scene,cast<U64>(floor((y-r*cos(a))*16.0+0.5)));
+    }
+    // A single closed annular sector with round caps per layer keeps the
+    // rasterizer from sorting overlapping stroke capsules on every scanline.
+    fn add_arc(scene: &mut Buffer<U64>, cx: USize, cy: USize, r: USize, value: F64, width: USize, color: U64) -> Unit {
         if value<0.0005 { return; }
-        let segments: USize=cast<USize>(ceil(value*40.0));
-        push(scene,U64(2));push(scene,U64(5)*U64(16));push(scene,U64(0));push(scene,color);push(scene,cast<U64>(segments+1));
-        for j in 0..(segments+1) {
-            let a: F64=-2.356194490192345+4.71238898038469*value*cast<F64>(j)/cast<F64>(segments);
-            let px: USize=cast<USize>(floor((cast<F64>(cx)+cast<F64>(r)*sin(a))*16.0+0.5));
-            let py: USize=cast<USize>(floor((cast<F64>(cy)-cast<F64>(r)*cos(a))*16.0+0.5));
-            let mut op: U64=U64(1);if j==0 { op=U64(0); }
-            push(scene,op);push(scene,cast<U64>(px));push(scene,cast<U64>(py));
+        let x: F64=cast<F64>(cx);let y: F64=cast<F64>(cy);
+        let radius: F64=cast<F64>(r);let half: F64=cast<F64>(width)*0.5;
+        let start: F64=-2.356194490192345;let sweep: F64=4.71238898038469*value;
+        let end: F64=start+sweep;
+        let segments: USize=cast<USize>(ceil(value*60.0));
+        let step: F64=sweep/cast<F64>(segments);
+        let caps: USize=10;let capStep: F64=3.141592653589793/cast<F64>(caps);
+        push(scene,U64(1));push(scene,U64(0));push(scene,U64(0));push(scene,color);
+        push(scene,cast<U64>(2*segments+2*caps+1));
+        arc_point(scene,U64(0),x,y,radius+half,start);
+        for j in 1..(segments+1) { arc_point(scene,U64(1),x,y,radius+half,start+step*cast<F64>(j)); }
+        let ex: F64=x+radius*sin(end);let ey: F64=y-radius*cos(end);
+        for j in 1..(caps+1) { arc_point(scene,U64(1),ex,ey,half,end+capStep*cast<F64>(j)); }
+        for j in 1..(segments+1) { arc_point(scene,U64(1),x,y,radius-half,end-step*cast<F64>(j)); }
+        let sx: F64=x+radius*sin(start);let sy: F64=y-radius*cos(start);
+        for j in 1..caps { arc_point(scene,U64(1),sx,sy,half,start+capStep*cast<F64>(j+caps)); }
+        push(scene,U64(4));
+    }
+    // Hugo-inspired LED hues. The parameter index is stable across pages and presets.
+    // Keep the low byte clear for the opacity of each optical layer.
+    fn rgb(r: U64, g: U64, b: U64) -> U64 { return r*16777216+g*65536+b*256; }
+    fn led_hue(index: USize) -> U64 {
+        if index==2 { return rgb(255,47,63); }
+        if index==3 { return rgb(255,161,9); }
+        if index==4 { return rgb(255,24,64); }
+        if index==5 { return rgb(255,149,0); }
+        if index==6 { return rgb(0,255,140); }
+        if index==7 { return rgb(146,52,255); }
+        if index==8 { return rgb(35,255,119); }
+        if index==9 { return rgb(126,91,255); }
+        if index==10 { return rgb(47,150,255); }
+        if index==11 { return rgb(0,211,255); }
+        if index==12 { return rgb(0,193,255); }
+        if index==13 { return rgb(255,95,21); }
+        if index==14 { return rgb(242,42,255); }
+        if index==15 { return rgb(255,74,6); }
+        if index==16 { return rgb(255,213,0); }
+        if index==17 { return rgb(33,114,255); }
+        if index==18 { return rgb(255,14,160); }
+        if index==19 { return rgb(249,49,157); }
+        if index==20 { return rgb(255,126,0); }
+        if index==21 { return rgb(0,199,255); }
+        if index==22 { return rgb(255,39,65); }
+        if index==23 { return rgb(255,186,31); }
+        // Low, mid and high occupy warm, green and violet regions of the spectrum.
+        if index==24 { return rgb(255,22,32); }
+        if index==25 { return rgb(255,94,0); }
+        if index==26 { return rgb(255,174,0); }
+        if index==27 { return rgb(255,234,12); }
+        if index==28 { return rgb(123,255,22); }
+        if index==29 { return rgb(0,255,209); }
+        if index==30 { return rgb(152,255,0); }
+        if index==31 { return rgb(22,255,65); }
+        if index==32 { return rgb(0,255,168); }
+        if index==33 { return rgb(0,238,255); }
+        if index==34 { return rgb(38,121,255); }
+        if index==35 { return rgb(213,52,255); }
+        if index==36 { return rgb(33,131,255); }
+        if index==37 { return rgb(95,65,255); }
+        if index==38 { return rgb(181,36,255); }
+        if index==39 { return rgb(255,18,187); }
+        if index==40 { return rgb(33,234,255); }
+        if index==41 { return rgb(39,255,143); }
+        if index==42 { return rgb(255,180,22); }
+        if index==43 { return rgb(255,32,89); }
+        if index==44 { return rgb(255,52,21); }
+        if index==45 { return rgb(111,255,15); }
+        if index==46 { return rgb(0,170,255); }
+        if index==47 { return rgb(251,10,242); }
+        if index==48 { return rgb(0,255,213); }
+        if index==49 { return rgb(255,40,107); }
+        if index==50 { return rgb(255,185,0); }
+        if index==51 { return rgb(25,255,95); }
+        if index==52 { return rgb(13,157,255); }
+        if index==53 { return rgb(193,42,255); }
+        return rgb(223,230,255);
+    }
+    fn unit_level(value: F64) -> F64 {
+        if !is_finite(value) || value<=0.0 { return 0.0; }
+        if value>=1.0 { return 1.0; }
+        return value;
+    }
+    record Light repr(C) { hue: U64; face: U64; core: U64; power: F64; }
+    fn led_face(hue: U64, gain: F64) -> U64 {
+        let r: U64=cast<U64>(floor(cast<F64>(hue/16777216)*gain+0.5));
+        let g: U64=cast<U64>(floor(cast<F64>((hue/65536)%256)*gain+0.5));
+        let b: U64=cast<U64>(floor(cast<F64>((hue/256)%256)*gain+0.5));
+        return rgb(r,g,b)+255;
+    }
+    fn illuminate(hue: U64, level: F64) -> Light {
+        let core: U64=U64(4294967040)+cast<U64>(floor(14.0+106.0*level));
+        return Light(hue,led_face(hue,0.52+0.48*level),core,0.12+0.88*level);
+    }
+    fn led(index: USize, level: F64) -> Light { return illuminate(led_hue(index),level); }
+    fn harmonic_hue(band: USize, harmonic: USize) -> U64 {
+        let k: U64=cast<U64>(harmonic-1);
+        if band==0 { return rgb(255,24+26*k,14); }
+        if band==1 {
+            if k<4 { return rgb(156-37*k,255,22+16*k); }
+            return rgb(8,255,86+41*(k-4));
         }
+        if k<4 { return rgb(24+21*k,136-22*k,255); }
+        return rgb(108+36*(k-4),48-4*(k-4),255-16*(k-4));
+    }
+    fn spill(light: &Light, opacity: F64) -> U64 {
+        return light.hue+cast<U64>(floor(light.power*opacity+0.5));
+    }
+    fn glow_arc(scene: &mut Buffer<U64>, x: USize, y: USize, radius: USize, value: F64, light: &Light) -> Unit {
+        add_arc(scene,x,y,radius,value,25,spill(light,9.0));
+        add_arc(scene,x,y,radius,value,21,spill(light,14.0));
+        add_arc(scene,x,y,radius,value,17,spill(light,23.0));
+        add_arc(scene,x,y,radius,value,13,spill(light,38.0));
+        add_arc(scene,x,y,radius,value,9,spill(light,60.0));
+        add_arc(scene,x,y,radius,value,7,spill(light,76.0));
+        add_arc(scene,x,y,radius,value,5,light.face);
+        add_arc(scene,x,y,radius,value,2,light.core);
+    }
+    fn glow_dot(scene: &mut Buffer<U64>, x: USize, y: USize, radius: USize, color: U64) -> Unit {
+        push(scene,U64(8));push(scene,cast<U64>(x)*16);push(scene,cast<U64>(y)*16);
+        push(scene,cast<U64>(radius)*16);push(scene,cast<U64>(radius)*16);
+        push(scene,U64(2));push(scene,cast<U64>(x)*16);push(scene,cast<U64>(y)*16);
+        push(scene,cast<U64>(radius)*16);push(scene,color);push(scene,color-color%256);
+    }
+    fn glow_strip(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, h: USize, light: &Light) -> Unit {
+        add_rect(scene,x-9,y-9,w+18,h+18,10,spill(light,10.0));
+        add_rect(scene,x-7,y-7,w+14,h+14,8,spill(light,16.0));
+        add_rect(scene,x-5,y-5,w+10,h+10,6,spill(light,27.0));
+        add_rect(scene,x-3,y-3,w+6,h+6,4,spill(light,45.0));
+        add_rect(scene,x-1,y-1,w+2,h+2,2,spill(light,77.0));
+        add_rect(scene,x,y,w,h,1,light.face);
+        add_rect(scene,x,y+h/4,w,h/2,1,light.core);
     }
     // Scene-native linear/radial paint. No bitmap assets, fonts or platform resources.
     fn metal_gradient(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, h: USize, r: USize, top: U64, bottom: U64) -> Unit {
@@ -65,14 +194,16 @@ native {
         }
         add_ellipse(scene,x,y,1,1,U64(2830351359));
     }
-    fn glass_lamp(scene: &mut Buffer<U64>, x: USize, y: USize, r: USize, enabled: Bool) -> Unit {
+    fn glass_lamp(scene: &mut Buffer<U64>, x: USize, y: USize, r: USize, enabled: Bool, light: &Light) -> Unit {
+        if enabled { glow_dot(scene,x,y,r+9,spill(light,168.0)); }
         add_ellipse(scene,x,y,r,r,U64(539569919));
         metal_disc(scene,x,y,r-1,U64(2796599039),U64(944000511));
         let mut hi: U64=U64(1971621119);let mut lo: U64=U64(640892159);
-        if enabled { hi=U64(3808100351);lo=U64(310096639); }
+        if enabled { hi=light.face;lo=led_face(light.hue,0.30+0.39*light.power); }
         push(scene,U64(8));push(scene,cast<U64>(x)*16);push(scene,cast<U64>(y)*16);
         push(scene,cast<U64>(r-2)*16);push(scene,cast<U64>(r-2)*16);
         push(scene,U64(2));push(scene,cast<U64>(x-1)*16);push(scene,cast<U64>(y-2)*16);push(scene,cast<U64>(r)*16);push(scene,hi);push(scene,lo);
+        if enabled { glow_dot(scene,x-2,y-3,r-3,U64(4294967240)); }
     }
     fn screw(scene: &mut Buffer<U64>, x: USize, y: USize) -> Unit {
         add_ellipse(scene,x,y,5,5,U64(1769241343));
@@ -99,11 +230,12 @@ native {
         metal_gradient(scene,x+3,y+3,w-6,h-6,r-2,U64(590560767),U64(286925567));
         add_line(scene,x+5,y+h-2,x+w-5,y+h-2,1,U64(3975279615));
     }
-    fn metal_button(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, h: USize, r: USize, selected: Bool) -> Unit {
+    fn metal_button(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, h: USize, r: USize, selected: Bool, index: USize) -> Unit {
         add_rect(scene,x,y,w,h,r,U64(556413439));
         if selected {
             metal_gradient(scene,x+2,y+2,w-4,h-4,r-1,U64(1163552511),U64(438907903));
-            add_rect(scene,x+9,y+h-5,w-18,2,1,U64(1657928447));
+            let light: Light=led(index,1.0);
+            glow_strip(scene,x+9,y+h-5,w-18,2,&light);
         } else {
             metal_gradient(scene,x+2,y+2,w-4,h-4,r-1,U64(3857378815),U64(2527045119));
             add_line(scene,x+6,y+3,x+w-6,y+3,1,U64(4160355071));
@@ -114,12 +246,15 @@ native {
         add_rect(scene,x,y,w,8,2,U64(1398893311));
         add_rect(scene,x+1,y+1,w-2,6,2,U64(303768319));
     }
-    fn fader_value(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, value: F64, accent: U64) -> Unit {
+    fn fader_value(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, value: F64, light: &Light) -> Unit {
         let filled: USize=cast<USize>(floor(cast<F64>(w)*value+0.5));
-        if filled>0 { add_rect(scene,x,y+2,filled,4,1,accent); }
+        if filled>0 { glow_strip(scene,x,y+2,filled,4,light); }
+        glow_dot(scene,x+filled,y+4,15,spill(light,144.0));
         add_rect(scene,x+filled-5,y-6,10,20,2,U64(657668863));
         metal_gradient(scene,x+filled-4,y-5,8,18,2,U64(4059363071),U64(1954646783));
-        add_rect(scene,x+filled-1,y-2,2,12,0,U64(3556114431));
+        add_rect(scene,x+filled-2,y-3,4,14,1,U64(641089535));
+        add_rect(scene,x+filled-1,y-2,2,12,1,light.face);
+        add_rect(scene,x+filled-1,y-2,1,12,0,light.core);
     }
     fn add_text(scene: &mut Buffer<U64>, x: USize, y: USize, size: USize, color: U64, label: Utf8) -> Unit {
         let chars: Slice<U8> = utf8_bytes(label);
@@ -228,8 +363,10 @@ native {
         let dim: U64=U64(1095851007);
         let mapText: U64=U64(3773954815);
         let mapDim: U64=U64(2444082431);
+        let widthLight: Light=led(50,unit_level(input[50]));
+        let focusLight: Light=led(53,unit_level(input[53]));
         let mut accent: U64=U64(2123801855);
-        if enabled { accent=U64(1540423679); }
+        if enabled { accent=widthLight.face; }
         if !dynamic {
             metal_plate(scene,18,84,554,604,14);
             screw(scene,556,100);
@@ -260,11 +397,13 @@ native {
             add_line(scene,395,309,295+reflectX,reflectY,1,mapDim);
             add_line(scene,295+reflectX,reflectY,295,409,1,mapDim);
             scene_mark(scene);
-            glass_lamp(scene,195,309,9,enabled);
-            glass_lamp(scene,395,309,9,enabled);
+            glass_lamp(scene,195,309,9,enabled,&widthLight);
+            glass_lamp(scene,395,309,9,enabled,&widthLight);
+            scene_mark(scene);
+            glass_lamp(scene,295,409,10,enabled,&focusLight);
+            scene_mark(scene);
             add_text(scene,188,282,12,mapText,"L");
             add_text(scene,388,282,12,mapText,"R");
-            glass_lamp(scene,295,409,10,enabled);
             add_text(scene,262,431,11,mapText,"LISTENER");
             add_text(scene,269,210,11,mapDim,"FRONT");
             add_text(scene,270,599,11,mapDim,"REAR");
@@ -281,22 +420,25 @@ native {
         if dynamic {
             let mut state: Utf8="OFF";
             if enabled { state="ON"; }
-            metal_button(scene,921,96,66,34,8,enabled);
+            metal_button(scene,921,96,66,34,8,enabled,48);
             let mut ink: U64=U64(641155327);if enabled { ink=U64(3774283775); }
             add_text(scene,938,105,12,ink,state);
             scene_mark(scene);
         }
         for index in 49..54 {
             let y: USize=155+(index-49)*106;
-            let level: USize=percent(input[index]);
+            let value: F64=unit_level(input[index]);
             if !dynamic {
                 metal_plate(scene,594,y,412,92,10);
                 add_text(scene,615,y+10,17,text,title_for(index));
                 fit_text(scene,615,y+35,370,12,dim,spatial_caption(index));
                 fader_base(scene,615,y+65,320);
             } else {
-                fader_value(scene,615,y+65,320,input[index],accent);
-                add_percent(scene,949,y+62,level,text);
+                let mut power: F64=value;
+                if !enabled { power=power*0.35; }
+                let light: Light=led(index,power);
+                fader_value(scene,615,y+65,320,value,&light);
+                add_percent(scene,949,y+62,percent(value),text);
                 scene_mark(scene);
             }
         }
@@ -586,14 +728,17 @@ native {
         if c.kind==1 {
             if dynamic {
                 fit_text(scene,c.x+10,c.y+31,c.w-42,14,U64(3639869439),choice_text(index,value));
+                let light: Light=led(index,value);
+                glass_lamp(scene,c.x+c.w-17,c.y+38,10,true,&light);
+                add_line(scene,c.x+c.w-22,c.y+36,c.x+c.w-17,c.y+41,3,U64(641089535));
+                add_line(scene,c.x+c.w-17,c.y+41,c.x+c.w-12,c.y+36,3,U64(641089535));
+                add_line(scene,c.x+c.w-22,c.y+36,c.x+c.w-17,c.y+41,1,U64(4294967295));
+                add_line(scene,c.x+c.w-17,c.y+41,c.x+c.w-12,c.y+36,1,U64(4294967295));
                 return;
             }
             fit_text(scene,c.x,c.y,c.w,14,U64(927289087),control_title(index));
             recessed_display(scene,c.x,c.y+22,c.w,33,6);
             add_rect(scene,c.x+c.w-31,c.y+25,1,27,0,U64(1399420671));
-            glass_lamp(scene,c.x+c.w-17,c.y+38,10,true);
-            add_line(scene,c.x+c.w-23,c.y+35,c.x+c.w-17,c.y+41,2,U64(4026269695));
-            add_line(scene,c.x+c.w-17,c.y+41,c.x+c.w-11,c.y+35,2,U64(4026269695));
         }
         if c.kind==2 {
             let cx: USize=c.x+c.w/2;
@@ -606,7 +751,7 @@ native {
                 add_ellipse(scene,cx,cy+2,radius+3,radius+3,U64(1651340543));
                 metal_disc(scene,cx,cy,radius+2,U64(910248703),U64(4059362815));
                 add_ellipse(scene,cx,cy,radius,radius,U64(286859519));
-                add_arc(scene,cx,cy,radius+6,1.0,U64(1398893567));
+                add_arc(scene,cx,cy,radius+6,1.0,5,U64(1398893567));
                 for k in 0..24 {
                     let a: F64=6.283185307179586*cast<F64>(k)/24.0;
                     let px: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius-3)*sin(a)+0.5));
@@ -618,15 +763,18 @@ native {
                 metal_disc(scene,cx,cy,radius-9,U64(3099773183),U64(1112496127));
                 spun_cap(scene,cx,cy,radius-11);
             } else {
-                add_arc(scene,cx,cy,radius+6,value,U64(379309055));
+                let light: Light=led(index,value);
+                glow_arc(scene,cx,cy,radius+6,value,&light);
                 let a: F64=-2.356194490192345+4.71238898038469*value;
                 let x0: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius/2)*sin(a)+0.5));
                 let y0: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius/2)*cos(a)+0.5));
                 let x1: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius-5)*sin(a)+0.5));
                 let y1: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius-5)*cos(a)+0.5));
                 // The pointer is a milled dark slot with a bright edge.
-                add_line(scene,x0,y0,x1,y1,4,U64(641089535));
-                add_line(scene,x0,y0,x1,y1,2,U64(3858431999));
+                add_line(scene,x0,y0,x1,y1,9,spill(&light,36.0));
+                add_line(scene,x0,y0,x1,y1,5,U64(641089535));
+                add_line(scene,x0,y0,x1,y1,3,light.face);
+                add_line(scene,x0,y0,x1,y1,1,light.core);
                 add_value(scene,cx,cy+radius+13,index,value);
             }
         }
@@ -638,7 +786,8 @@ native {
             }
             let mut position: F64=value;
             if (index==20 || index==21) && value>0.0 {position=exp(log(value)*0.4);}
-            fader_value(scene,c.x+12,c.y+38,c.w-24,position,U64(308972799));
+            let light: Light=led(index,value);
+            fader_value(scene,c.x+12,c.y+38,c.w-24,position,&light);
             add_value(scene,c.x+c.w/2,c.y+70,index,value);
         }
         if c.kind==3 || c.kind==4 {
@@ -646,7 +795,7 @@ native {
             let selected: Bool=c.kind==3 && value>=0.5;
             let mut labelColor: U64=U64(607403775);
             if selected { labelColor=U64(3874814975); }
-            metal_button(scene,c.x,c.y,c.w,c.h,7,selected);
+            metal_button(scene,c.x,c.y,c.w,c.h,7,selected,index);
             if index==54 || index==55 {
                 add_text(scene,c.x+12,c.y+9,15,labelColor,"Laptop Valve");
                 let mut mode: Utf8="EXACT";if index==55 { mode="SAFER"; }
@@ -660,7 +809,8 @@ native {
             if c.kind==3 {
                 let mut text: Utf8="OFF";
                 if value>=0.5 { text="ON"; }
-                glass_lamp(scene,c.x+c.w-63,c.y+28,7,selected);
+                let light: Light=led(index,value);
+                glass_lamp(scene,c.x+c.w-63,c.y+28,7,selected,&light);
                 add_text(scene,c.x+c.w-50,c.y+20,15,labelColor,text);
             }
         }
@@ -713,7 +863,7 @@ native {
             let c: Control=layout(page,i);
             if c.kind!=0 {
                 let mut value: F64=0.0;
-                if i<48 { value=input[i]; }
+                if i<48 { value=unit_level(input[i]); }
                 draw_control(scene,&c,i,value,dynamic);
                 if dynamic && c.kind!=4 { scene_mark(scene); }
             }
@@ -743,12 +893,17 @@ native {
             add_text(scene,x,591,12,U64(308972799),label);
             if input[o]>0.0 {
                 for h in 1..10 {
-                    let mut db: F64=input[o+h];if db< -120.0 {db= -120.0;}if db>0.0 {db=0.0;}
-                    let height: USize=cast<USize>(floor((db+120.0)*40.0/120.0+0.5));
+                    let level: F64=unit_level((input[o+h]+120.0)/120.0);
+                    let height: USize=cast<USize>(floor(level*40.0+0.5));
                     let bx: USize=x+(h-1)*32;
                     add_rect(scene,bx,610,23,40,1,U64(1314941951));
                     add_rect(scene,bx+1,611,21,38,1,U64(506148095));
-                    if height>0 {add_rect(scene,bx,650-height,23,height,1,U64(632083967));}
+                    if height>0 {
+                        let light: Light=illuminate(harmonic_hue(b,h),level);
+                        add_rect(scene,bx-3,647-height,29,height+4,3,spill(&light,40.0));
+                        add_rect(scene,bx,650-height,23,height,1,light.face);
+                        add_rect(scene,bx+1,650-height,21,1,0,light.core);
+                    }
                     harmonic_text(scene,bx,652,cast<F64>(h+1));
                 }
                 add_text(scene,x,675,12,U64(927289087),"H2");harmonic_text(scene,x+28,675,input[o+1]);
@@ -768,27 +923,27 @@ native {
         let tab0: Bool=page==U32(0);
         let mut ink0: U64=U64(607403775);
         if tab0 { ink0=U64(3824680959); }
-        metal_button(scene,402,12,100,42,7,tab0);
+        metal_button(scene,402,12,100,42,7,tab0,4);
         add_text(scene,416,26,13,ink0,"MAIN");
         let tab2: Bool=page==U32(2);
         let mut ink2: U64=U64(607403775);
         if tab2 { ink2=U64(3824680959); }
-        metal_button(scene,510,12,100,42,7,tab2);
+        metal_button(scene,510,12,100,42,7,tab2,26);
         add_text(scene,524,26,13,ink2,"3-BAND");
         let tab3: Bool=page==U32(3);
         let mut ink3: U64=U64(607403775);
         if tab3 { ink3=U64(3824680959); }
-        metal_button(scene,618,12,100,42,7,tab3);
+        metal_button(scene,618,12,100,42,7,tab3,41);
         add_text(scene,632,26,13,ink3,"OUTPUT");
         let tab4: Bool=page==U32(4);
         let mut ink4: U64=U64(607403775);
         if tab4 { ink4=U64(3824680959); }
-        metal_button(scene,726,12,100,42,7,tab4);
+        metal_button(scene,726,12,100,42,7,tab4,47);
         add_text(scene,740,26,13,ink4,"COLOR");
         let tab1: Bool=page==U32(1);
         let mut ink1: U64=U64(607403775);
         if tab1 { ink1=U64(3824680959); }
-        metal_button(scene,834,12,172,42,7,tab1);
+        metal_button(scene,834,12,172,42,7,tab1,52);
         add_text(scene,848,26,13,ink1,"SOUNDSTAGE");
         if page==U32(1) { ui_spatial(scene,input,false); }
         else { draw_dsp(scene,input,page,status,false); }

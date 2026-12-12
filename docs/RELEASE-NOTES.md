@@ -1,9 +1,11 @@
-# ACHORD v0.1.1 — GUI Performance Update
+# ACHORD v0.1.2 — Illuminated controls
 
-- Retain static DLM display lists and rasterized metal panels, knobs and labels per editor.
-- Redraw only the old/new dirty bounds of changed control groups, including the Soundstage map. Keep the original software rasterizer and exact visual style.
-- Reduce the Win32 dirty-frame interval from 40 ms to 16 ms; coalesce mouse-driven invalidations, preserving the existing HWND attach/detach path.
-- Verify drag updates on all five tabs in the required Windows VST3 smoke test.
-- Preserve the audio engine, all 54 factory parameters, VST3 class IDs, latency and preset compatibility.
+- Each of the 24 knobs and 9 faders has a distinct color inspired by the Hugo 2 LED palette. As the value rises, the scale brightens and casts a stronger glow onto the brushed metal.
+- The pointer and fader marker keep their color at minimum. Shared controls keep the same hue across pages.
+- Selector lamps, active tabs and switches, Soundstage markers and harmonic bars now use the same palette. Soundstage faders dim when processing is off.
+- The native DLM renderer draws the glow inside the existing per-window cache. No OpenGL context or new runtime dependency is required.
+- The Windows build checks all 33 scales for distinct colors, increasing brightness and clean redraws after reset.
 
-Close the audio host before installing/upgrading, then rescan VST3 plugins. The universal Setup.exe and portable ZIP require no DLM installation; choose the x86-64-v3 ZIP only on compatible CPUs. The release remains gated on the Windows tests. A 16 ms timer is a target, not a universal performance guarantee; cold page changes and resize still require a full scene rebuild. The Windows binaries are not code-signed.
+The audio engine, 54 parameters, VST3 class IDs, presets and 173-sample latency are unchanged.
+
+Close the host before upgrading and rescan VST3 plugins. The universal installer and portable ZIP work without a separate DLM installation. The AVX2 ZIP requires an x86-64-v3 CPU. The Windows binaries are unsigned.

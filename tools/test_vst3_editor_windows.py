@@ -153,7 +153,71 @@ def click(child, x, y):
     user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
 
 
-def assert_fader(child, controller, index, left, right, y, tab, accent=0x8c6a12):
+# Sample the LED centre and neighbouring metal at 1024 x 736.
+def light_probes(tab):
+    if tab == 402:
+        knobs = [(4+k,146+241*k,364) for k in range(4)] + [(15+k,430+158*k,610) for k in range(4)]
+        faders = [(12,50,608)]
+    elif tab == 510:
+        knobs = [(24+6*b+k,106+330*b+151*(k%2),500+126*(k//2)) for b in range(3) for k in range(4)]
+        faders = [(20,532,167),(21,773,167)]
+    elif tab == 618:
+        knobs, faders = [], [(43,735,408)]
+    elif tab == 726:
+        knobs, faders = [(44+k,146+241*k,248) for k in range(4)], []
+    else:
+        knobs, faders = [], [(49+k,615,224+106*k) for k in range(5)]
+    radius = 58 if tab == 726 else 38
+    return ([(i,x-radius,y,x-radius-6,y) for i,x,y in knobs] +
+            [(i,x+20,y,x+20,y-7) for i,x,y in faders])
+
+
+def pixel(dc, x, y):
+    raw = gdi32.GetPixel(dc, x, y)
+    assert raw != 0xffffffff, ('GetPixel failed', x, y)
+    return (raw & 255, (raw >> 8) & 255, (raw >> 16) & 255)
+
+
+def check_lights(child, controller, tab, palette):
+    probes = light_probes(tab)
+    get = method(controller, 14, c.c_double, u32)
+    set_value = method(controller, 15, i32, u32, c.c_double)
+    saved, samples = {}, {}
+    for index, *_ in probes:
+        info = ParamInfo()
+        assert method(controller, 9, i32, i32, ptr)(controller, index, c.byref(info)) == 0
+        saved[info.id] = get(controller, info.id)
+        samples[index] = []
+    try:
+        for value in (0.0, 0.25, 0.5, 0.75, 1.0, 0.0):
+            for identifier in saved:
+                assert set_value(controller, identifier, value) == 0
+            user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
+            assert_painted(child, tab)
+            dc = user32.GetDC(child)
+            assert dc
+            try:
+                for index, x, y, ax, ay in probes:
+                    samples[index].append((pixel(dc, x, y), pixel(dc, ax, ay)))
+            finally:
+                user32.ReleaseDC(child, dc)
+    finally:
+        for identifier, original in saved.items():
+            assert set_value(controller, identifier, original) == 0
+        user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
+    for index, levels in samples.items():
+        assert levels[0] == levels[-1], (index, 'residual glow after reset')
+        base = levels[0][1]
+        peak = [max(face) for face, _ in levels[:-1]]
+        spill = [sum(abs(a-b) for a,b in zip(metal, base)) for _, metal in levels[:-1]]
+        assert all(a < b for a,b in zip(peak, peak[1:])), (index, 'LED brightness', peak)
+        assert all(a < b for a,b in zip(spill, spill[1:])), (index, 'glow on metal', spill)
+        color = levels[-2][0]
+        assert max(color) - min(color) > 80 and color not in palette, (index, 'LED color', color)
+        palette.add(color)
+
+
+def assert_fader(child, controller, index, left, right, y, tab):
     info = ParamInfo()
     assert method(controller, 9, i32, i32, ptr)(controller, index, c.byref(info)) == 0
     get = method(controller, 14, c.c_double, u32)
@@ -170,17 +234,21 @@ def assert_fader(child, controller, index, left, right, y, tab, accent=0x8c6a12)
             a = gdi32.GetPixel(dc, left + 20, y)
             b = gdi32.GetPixel(dc, right - 20, y)
             track = 0x221b12
-            assert a == (track if x == left else accent), (index, x, a)
-            assert b == (accent if x == right else track), (index, x, b)
+            assert a != 0xffffffff and b != 0xffffffff
+            assert (a == track) == (x == left), (index, x, a)
+            assert (b == track) == (x != right), (index, x, b)
+            if x == right:
+                assert a == b, (index, 'uneven fill')
         finally:
             user32.ReleaseDC(child, dc)
-    # Return to the midpoint and check the cyan marker on the metal thumb.
+    # The metal thumb marker matches the unhighlighted edge of the filled track.
     middle = (left + right) // 2
     click(child, middle, y)
     dc = user32.GetDC(child)
     assert dc
     try:
-        assert gdi32.GetPixel(dc, middle, y) == 0xfff5d3, (index, 'metal thumb marker')
+        marker = pixel(dc, middle, y)
+        assert marker == pixel(dc, left + 20, y + 1) and max(marker) > 120, (index, 'metal thumb marker')
     finally:
         user32.ReleaseDC(child, dc)
 
@@ -247,6 +315,8 @@ try:
     user32.ShowWindow(parent,5)
     wait_painted(child,402)
     if '--open-only' in sys.argv:
+        palette = set()
+        check_lights(child, controller, 402, palette)
         check_drag_latency(child,controller,4,146,364,402)
         for x,tab,index,px,py,right in ((555,510,24,106,500,None),
                                         (665,618,43,735,408,951),
@@ -254,7 +324,10 @@ try:
                                         (917,834,50,615,326,935)):
             click(child,x,29)
             wait_painted(child,tab)
+            check_lights(child, controller, tab, palette)
             check_drag_latency(child,controller,index,px,py,tab,right)
+        assert len(palette) == 33
+        print('PASS: 24 knobs and 9 faders, distinct hues, rising LED and halo intensity, clean reset', flush=True)
         assert method(view,5,i32)(view) == 0
         assert not user32.GetWindow(parent,5), 'Child was not destroyed on detach'
         user32.ShowWindow(parent,0)
@@ -307,7 +380,7 @@ try:
     assert method(controller, 9, i32, i32, ptr)(controller, 50, c.byref(info)) == 0
     assert method(controller, 14, c.c_double, u32)(controller, info.id) > 0.8
     for index in range(49, 54):
-        assert_fader(child, controller, index, 615, 935, 224 + (index - 49) * 106, 834, 0xffd05b)
+        assert_fader(child, controller, index, 615, 935, 224 + (index - 49) * 106, 834)
     user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
     assert_painted(child, 834)
     assert method(view, 5, i32)(view) == 0

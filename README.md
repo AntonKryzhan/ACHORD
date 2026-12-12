@@ -7,7 +7,7 @@
 [![Language](https://img.shields.io/badge/Language-DLM-168dba?style=flat-square)](https://github.com/AntonKryzhan/DLM)
 ![Format](https://img.shields.io/badge/Format-VST3%20x64-444d56?style=flat-square)
 ![DSP](https://img.shields.io/badge/DSP-2%C3%97--64%C3%97%20oversampling-168dba?style=flat-square)
-![Version](https://img.shields.io/badge/Version-0.1.1-444d56?style=flat-square)
+![Version](https://img.shields.io/badge/Version-0.1.2-444d56?style=flat-square)
 
 [Downloads](https://github.com/AntonKryzhan/ACHORD/releases) · [DLM compiler](https://github.com/AntonKryzhan/DLM) · [Build from source](#build-on-windows) · [Русский](README-RU.md)
 
@@ -19,7 +19,7 @@
 
 ## What is ACHORD?
 
-ACHORD is an independent stereo VST3 audio effect created by **[Anton Kryzhan](https://github.com/AntonKryzhan)**. It is designed for music playback, headphone listening and creative audio processing: shaping digital reconstruction, adding controlled DAC/valve coloration and expanding the perceived soundstage. The brushed aluminium interface takes inspiration from physical high-end audio equipment.
+ACHORD is an independent stereo VST3 audio effect created by **[Anton Kryzhan](https://github.com/AntonKryzhan)**. It is designed for music playback, headphone listening and creative audio processing: shaping digital reconstruction, adding controlled DAC/valve coloration and expanding the perceived soundstage. On the brushed aluminium panels, each of the 24 knobs and 9 faders has a fixed hue inspired by the Hugo 2 LED palette. The scale and the glow around it brighten as the value rises.
 
 The project is also a practical example of the **[DLM programming language](https://github.com/AntonKryzhan/DLM)**. Its DSP and complete editor are written in DLM. The small C adapter implements the host-facing VST3 and Win32 interfaces and the native software scene cache; it does not implement the audio algorithms. No JUCE or separately installed C++ runtime is required by the Windows plugin. DLM's native backend generates C and GCC compiles and links the resulting module.
 
@@ -66,10 +66,10 @@ Open [GitHub Releases](https://github.com/AntonKryzhan/ACHORD/releases) and sele
 
 | Release asset | Use |
 | --- | --- |
-| `ACHORD-v0.1.1-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
-| `ACHORD-v0.1.1-windows-x86_64.zip` | Universal portable VST3 bundle. |
-| `ACHORD-v0.1.1-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
-| `SHA256SUMS-v0.1.1.txt` | SHA-256 integrity verification of the three assets. |
+| `ACHORD-v0.1.2-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
+| `ACHORD-v0.1.2-windows-x86_64.zip` | Universal portable VST3 bundle. |
+| `ACHORD-v0.1.2-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
+| `SHA256SUMS-v0.1.2.txt` | SHA-256 integrity verification of the three assets. |
 
 The `.exe` is an **installer**, not a standalone player. It installs the universal plugin into `C:\Program Files\Common Files\VST3\ACHORD.vst3`. For a portable ZIP, extract the complete `ACHORD.vst3` folder into your host's VST3 directory, retaining its structure:
 
@@ -167,7 +167,7 @@ The Linux SDK may require the glibc version of the machine that built it; build 
 ## Validation and profiling
 
 - `tests/vst3/test_factory_preset.py` verifies all 54 factory, controller and processor values, author information and retained VST3 class IDs through the actual binary ABI.
-- `tools/test_vst3_editor_windows.py` tests the real native HWND editor (visibility, all tabs and detach/reopen). The standard Windows build invokes its open-only check automatically.
+- `tools/test_vst3_editor_windows.py` tests the real native HWND editor (visibility, all tabs, per-control color and brightness, glow reset and detach/reopen). The standard Windows build invokes its open-only check automatically.
 - `tests/test_port.py`, `tests/test_realtime_chunk.py`, `tests/test_soundstage.py` check native DSP state, block partition, allocation and spatial behavior.
 - `tools/accept_vst3_realtime.py` measures processing time, missed deadlines and optional signal comparison against a compatible older VST3. See `--help` for the supported options.
 
