@@ -1,0 +1,100 @@
+name: ACHORD Windows release
+on:
+  push:
+    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: achord-release
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Fetch and verify the DLM SDK
+        shell: pwsh
+        run: |
+          $version = '0.153.0-rc.1'
+          $archive = Join-Path $env:RUNNER_TEMP "DLM-v$version-windows-x86_64.zip"
+          $sdk = Join-Path $env:RUNNER_TEMP 'DLM-OUT'
+          Invoke-WebRequest "https://github.com/AntonKryzhan/DLM/releases/download/v$version/DLM-v$version-windows-x86_64.zip" -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne '79cf3155fd1a1ed9d3ff39fa8c4d0f0df94571a0c06c3f4fcac23fced1ca3cbb') { throw 'DLM SDK checksum mismatch.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $sdk
+          if (-not (Test-Path (Join-Path $sdk 'bin\dlm.exe'))) { throw 'DLM SDK structure invalid.' }
+          "DLM_SDK=$sdk" >> $env:GITHUB_ENV
+          $mingw = Join-Path $env:RUNNER_TEMP 'msys64\ucrt64\bin'
+          if (-not (Test-Path (Join-Path $mingw 'gcc.exe'))) { throw 'MinGW toolchain not found.' }
+          "CC=$(Join-Path $mingw 'gcc.exe')" >> $env:GITHUB_ENV
+          $mingw >> $env:GITHUB_PATH
+          (Join-Path $sdk 'bin') >> $env:GITHUB_PATH
+      - name: Install Inno Setup if missing
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
+          }
+      - name: Build, test and package both Windows variants
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag/version mismatch.' }
+          ./tools/build-release-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ACHORD-windows-x86_64
+          path: release/*
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'push' && (github.ref_type == 'tag' || github.ref == 'refs/heads/main')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ACHORD-windows-x86_64
+          path: release
+      - name: Publish verified release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < VERSION)
+          tag="v$version"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$GITHUB_REF_NAME" = "$tag"
+          else
+            # Only publish the first release for a version on main; never overwrite existing assets.
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "Release $tag already exists; no changes made."
+              exit 0
+            fi
+            test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA"
+          fi
+          if existing=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha' 2>/dev/null); then
+            test "$existing" = "$GITHUB_SHA"
+          fi
+          (cd release && sha256sum -c "SHA256SUMS-v$version.txt")
+          gh release create "$tag" --target "$GITHUB_SHA" --title "ACHORD v$version" --notes-file docs/RELEASE-NOTES.md \
+            "release/ACHORD-v$version-windows-x86_64-Setup.exe" \
+            "release/ACHORD-v$version-windows-x86_64.zip" \
+            "release/ACHORD-v$version-windows-x86_64-avx2.zip" \
+            "release/SHA256SUMS-v$version.txt"

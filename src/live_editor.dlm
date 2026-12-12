@@ -1,0 +1,858 @@
+module chordlike.live_editor
+native {
+    record Editor repr(C) { window: Window; width: USize; height: USize; status: U32; }
+    fn add_rect(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, h: USize, r: USize, color: U64) -> Unit {
+        push(scene,U64(3));push(scene,cast<U64>(x)*U64(16));push(scene,cast<U64>(y)*U64(16));
+        push(scene,cast<U64>(w)*U64(16));push(scene,cast<U64>(h)*U64(16));push(scene,cast<U64>(r)*U64(16));
+        push(scene,U64(0));push(scene,color);
+    }
+    fn add_ellipse(scene: &mut Buffer<U64>, x: USize, y: USize, rx: USize, ry: USize, color: U64) -> Unit {
+        push(scene,U64(8));push(scene,cast<U64>(x)*U64(16));push(scene,cast<U64>(y)*U64(16));
+        push(scene,cast<U64>(rx)*U64(16));push(scene,cast<U64>(ry)*U64(16));
+        push(scene,U64(0));push(scene,color);
+    }
+    fn add_line(scene: &mut Buffer<U64>, x0: USize, y0: USize, x1: USize, y1: USize, width: USize, color: U64) -> Unit {
+        push(scene,U64(2));push(scene,cast<U64>(width)*U64(16));push(scene,U64(0));push(scene,color);push(scene,U64(2));
+        push(scene,U64(0));push(scene,cast<U64>(x0)*U64(16));push(scene,cast<U64>(y0)*U64(16));
+        push(scene,U64(1));push(scene,cast<U64>(x1)*U64(16));push(scene,cast<U64>(y1)*U64(16));
+    }
+    fn add_arc(scene: &mut Buffer<U64>, cx: USize, cy: USize, r: USize, value: F64, color: U64) -> Unit {
+        if value<0.0005 { return; }
+        let segments: USize=cast<USize>(ceil(value*40.0));
+        push(scene,U64(2));push(scene,U64(5)*U64(16));push(scene,U64(0));push(scene,color);push(scene,cast<U64>(segments+1));
+        for j in 0..(segments+1) {
+            let a: F64=-2.356194490192345+4.71238898038469*value*cast<F64>(j)/cast<F64>(segments);
+            let px: USize=cast<USize>(floor((cast<F64>(cx)+cast<F64>(r)*sin(a))*16.0+0.5));
+            let py: USize=cast<USize>(floor((cast<F64>(cy)-cast<F64>(r)*cos(a))*16.0+0.5));
+            let mut op: U64=U64(1);if j==0 { op=U64(0); }
+            push(scene,op);push(scene,cast<U64>(px));push(scene,cast<U64>(py));
+        }
+    }
+    // Scene-native linear/radial paint. No bitmap assets, fonts or platform resources.
+    fn metal_gradient(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, h: USize, r: USize, top: U64, bottom: U64) -> Unit {
+        push(scene,U64(3));push(scene,cast<U64>(x)*16);push(scene,cast<U64>(y)*16);
+        push(scene,cast<U64>(w)*16);push(scene,cast<U64>(h)*16);push(scene,cast<U64>(r)*16);
+        push(scene,U64(1));push(scene,cast<U64>(x)*16);push(scene,cast<U64>(y)*16);push(scene,top);
+        push(scene,cast<U64>(x)*16);push(scene,cast<U64>(y+h)*16);push(scene,bottom);
+    }
+    fn metal_disc(scene: &mut Buffer<U64>, x: USize, y: USize, radius: USize, top: U64, bottom: U64) -> Unit {
+        push(scene,U64(8));push(scene,cast<U64>(x)*16);push(scene,cast<U64>(y)*16);
+        push(scene,cast<U64>(radius)*16);push(scene,cast<U64>(radius)*16);
+        push(scene,U64(1));push(scene,cast<U64>(x-radius)*16);push(scene,cast<U64>(y-radius)*16);push(scene,top);
+        push(scene,cast<U64>(x+radius)*16);push(scene,cast<U64>(y+radius)*16);push(scene,bottom);
+    }
+    fn spun_cap(scene: &mut Buffer<U64>, x: USize, y: USize, r: USize) -> Unit {
+        // Angular reflection from the fine radial machining on a metal cap.
+        metal_disc(scene,x,y,r,U64(3924816895),U64(2442962175));
+        for k in 0..48 {
+            let a: F64=6.283185307179586*cast<F64>(k)/48.0;
+            let b: F64=6.283185307179586*cast<F64>(k+1)/48.0;
+            let m: F64=(a+b)*0.5;
+            let light: F64=0.5+0.5*cos(2.0*m+0.9);
+            let v: U64=cast<U64>(floor(145.0+79.0*light*light+0.5));
+            let color: U64=v*16777216+(v+5)*65536+(v+8)*256+255;
+            let ax: U64=cast<U64>(floor((cast<F64>(x)+cast<F64>(r)*sin(a))*16.0+0.5));
+            let ay: U64=cast<U64>(floor((cast<F64>(y)-cast<F64>(r)*cos(a))*16.0+0.5));
+            let bx: U64=cast<U64>(floor((cast<F64>(x)+cast<F64>(r)*sin(b))*16.0+0.5));
+            let by: U64=cast<U64>(floor((cast<F64>(y)-cast<F64>(r)*cos(b))*16.0+0.5));
+            push(scene,U64(1));push(scene,U64(0));push(scene,U64(0));push(scene,color);push(scene,U64(4));
+            push(scene,U64(0));push(scene,cast<U64>(x)*16);push(scene,cast<U64>(y)*16);
+            push(scene,U64(1));push(scene,ax);push(scene,ay);
+            push(scene,U64(1));push(scene,bx);push(scene,by);push(scene,U64(4));
+        }
+        add_ellipse(scene,x,y,1,1,U64(2830351359));
+    }
+    fn glass_lamp(scene: &mut Buffer<U64>, x: USize, y: USize, r: USize, enabled: Bool) -> Unit {
+        add_ellipse(scene,x,y,r,r,U64(539569919));
+        metal_disc(scene,x,y,r-1,U64(2796599039),U64(944000511));
+        let mut hi: U64=U64(1971621119);let mut lo: U64=U64(640892159);
+        if enabled { hi=U64(3808100351);lo=U64(310096639); }
+        push(scene,U64(8));push(scene,cast<U64>(x)*16);push(scene,cast<U64>(y)*16);
+        push(scene,cast<U64>(r-2)*16);push(scene,cast<U64>(r-2)*16);
+        push(scene,U64(2));push(scene,cast<U64>(x-1)*16);push(scene,cast<U64>(y-2)*16);push(scene,cast<U64>(r)*16);push(scene,hi);push(scene,lo);
+    }
+    fn screw(scene: &mut Buffer<U64>, x: USize, y: USize) -> Unit {
+        add_ellipse(scene,x,y,5,5,U64(1769241343));
+        metal_disc(scene,x,y,4,U64(4042519807),U64(2392432639));
+        add_line(scene,x-2,y+2,x+2,y-2,1,U64(1179868159));
+    }
+    fn metal_plate(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, h: USize, r: USize) -> Unit {
+        add_rect(scene,x,y,w,h,r,U64(151917567));
+        metal_gradient(scene,x+1,y+1,w-2,h-2,r-1,U64(4093048831),U64(1971489535));
+        // Low-opacity satin grain follows the underlying aluminum gradient.
+        metal_gradient(scene,x+3,y+3,w-6,h-6,r-3,U64(3604799487),U64(2863905279));
+        for k in 0..((h-14)/5) {
+            let yy: USize=y+7+k*5;
+            let mut grain: U64=U64(4294967058);
+            if k%3==0 { grain=U64(539569932); }
+            add_rect(scene,x+9,yy,w-18,1,0,grain);
+        }
+        add_line(scene,x+10,y+3,x+w-10,y+3,1,U64(4093048831));
+        add_line(scene,x+10,y+h-3,x+w-10,y+h-3,1,U64(1971489535));
+    }
+    fn recessed_display(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, h: USize, r: USize) -> Unit {
+        add_rect(scene,x,y,w,h,r,U64(1769373439));
+        add_rect(scene,x+1,y+1,w-2,h-2,r-1,U64(303702271));
+        metal_gradient(scene,x+3,y+3,w-6,h-6,r-2,U64(590560767),U64(286925567));
+        add_line(scene,x+5,y+h-2,x+w-5,y+h-2,1,U64(3975279615));
+    }
+    fn metal_button(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, h: USize, r: USize, selected: Bool) -> Unit {
+        add_rect(scene,x,y,w,h,r,U64(556413439));
+        if selected {
+            metal_gradient(scene,x+2,y+2,w-4,h-4,r-1,U64(1163552511),U64(438907903));
+            add_rect(scene,x+9,y+h-5,w-18,2,1,U64(1657928447));
+        } else {
+            metal_gradient(scene,x+2,y+2,w-4,h-4,r-1,U64(3857378815),U64(2527045119));
+            add_line(scene,x+6,y+3,x+w-6,y+3,1,U64(4160355071));
+            add_line(scene,x+6,y+h-3,x+w-6,y+h-3,1,U64(1752662271));
+        }
+    }
+    fn add_fader(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, value: F64, accent: U64) -> Unit {
+        let filled: USize=cast<USize>(floor(cast<F64>(w)*value+0.5));
+        add_rect(scene,x,y,w,8,2,U64(1398893311));
+        add_rect(scene,x+1,y+1,w-2,6,2,U64(303768319));
+        if filled>0 { add_rect(scene,x,y+2,filled,4,1,accent); }
+        add_rect(scene,x+filled-5,y-6,10,20,2,U64(657668863));
+        metal_gradient(scene,x+filled-4,y-5,8,18,2,U64(4059363071),U64(1954646783));
+        add_rect(scene,x+filled-1,y-2,2,12,0,U64(3556114431));
+    }
+    fn add_text(scene: &mut Buffer<U64>, x: USize, y: USize, size: USize, color: U64, label: Utf8) -> Unit {
+        let chars: Slice<U8> = utf8_bytes(label);
+        push(scene,U64(7));push(scene,cast<U64>(x)*U64(16));push(scene,cast<U64>(y)*U64(16));
+        push(scene,cast<U64>(size)*U64(16));push(scene,U64(20));push(scene,U64(0));push(scene,color);
+        push(scene,cast<U64>(len(chars)));
+        for k in 0..len(chars) { push(scene,cast<U64>(chars[k])); }
+    }
+    fn fit_text(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, size: USize, color: U64, label: Utf8) -> Unit {
+        let chars: Slice<U8> = utf8_bytes(label);
+        let n: USize=len(chars);
+        let mut h: USize=size;
+        if n>0 && n*h>w { h=w/n; }
+        if h>0 { add_text(scene,x,y,h,color,label); }
+    }
+    fn center_text(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, size: USize, color: U64, label: Utf8) -> Unit {
+        let chars: Slice<U8> = utf8_bytes(label);
+        let n: USize=len(chars);
+        let mut h: USize=size;
+        if n>0 && n*h>w { h=w/n; }
+        if h>0 { add_text(scene,x+(w-n*h*6/7)/2,y,h,color,label); }
+    }
+    fn add_percent(scene: &mut Buffer<U64>, x: USize, y: USize, value: USize, color: U64) -> Unit {
+        let mut n: USize = value; if n > 100 { n = 100; }
+        push(scene,U64(7));push(scene,cast<U64>(x)*U64(16));push(scene,cast<U64>(y)*U64(16));
+        push(scene,U64(13)*U64(16));push(scene,U64(19));push(scene,U64(0));push(scene,color);
+        let mut digits: USize=1;
+        if n>=10 { digits=2; }
+        if n==100 { digits=3; }
+        push(scene,cast<U64>(digits+1));
+        if n==100 { push(scene,U64(49)); }
+        if n>=10 { push(scene,cast<U64>(48+(n/10)%10)); }
+        push(scene,cast<U64>(48+n%10));push(scene,U64(37));
+    }
+    fn percent(value: F64) -> USize {
+        if value>=1.0 { return 100; }
+        if value>0.0 { return cast<USize>(floor(value*100.0+0.5)); }
+        return 0;
+    }
+    fn title_for(index: USize) -> Utf8 {
+        if index == 0 { return "DSP Profile"; }
+        if index == 1 { return "Custom FIR Length"; }
+        if index == 2 { return "Oversampling"; }
+        if index == 3 { return "Hugo 2 Filter"; }
+        if index == 4 { return "Headphone Crossfeed"; }
+        if index == 5 { return "Creative DAC Character"; }
+        if index == 6 { return "Output Gain"; }
+        if index == 7 { return "Dry Wet"; }
+        if index == 8 { return "Pulse Array Model"; }
+        if index == 9 { return "Reconstruction Phase"; }
+        if index == 10 { return "LIVE Linear Optimization"; }
+        if index == 11 { return "DAC Architecture"; }
+        if index == 12 { return "DAC Element Mismatch"; }
+        if index == 13 { return "Tube Valve Type"; }
+        if index == 14 { return "Tube Output Topology"; }
+        if index == 15 { return "Tube Drive"; }
+        if index == 16 { return "Tube Bias"; }
+        if index == 17 { return "Tube Cathode Sag"; }
+        if index == 18 { return "Tube Stage Mix"; }
+        if index == 19 { return "Valve Routing"; }
+        if index == 20 { return "Low / Mid Crossover"; }
+        if index == 21 { return "Mid / High Crossover"; }
+        if index == 22 { return "Low Valve"; }
+        if index == 23 { return "Low Topology"; }
+        if index == 24 { return "Low Drive"; }
+        if index == 25 { return "Low Bias"; }
+        if index == 26 { return "Low Sag"; }
+        if index == 27 { return "Low Wet"; }
+        if index == 28 { return "Mid Valve"; }
+        if index == 29 { return "Mid Topology"; }
+        if index == 30 { return "Mid Drive"; }
+        if index == 31 { return "Mid Bias"; }
+        if index == 32 { return "Mid Sag"; }
+        if index == 33 { return "Mid Wet"; }
+        if index == 34 { return "High Valve"; }
+        if index == 35 { return "High Topology"; }
+        if index == 36 { return "High Drive"; }
+        if index == 37 { return "High Bias"; }
+        if index == 38 { return "High Sag"; }
+        if index == 39 { return "High Wet"; }
+        if index == 40 { return "Fast Tube CPU"; }
+        if index == 41 { return "Auto Level Match"; }
+        if index == 42 { return "True Peak Limiter"; }
+        if index == 43 { return "Peak Ceiling"; }
+        if index == 44 { return "WTA Focus"; }
+        if index == 45 { return "Phase Motion"; }
+        if index == 46 { return "HF Tone"; }
+        if index == 47 { return "Pulse Color"; }
+        if index == 49 { return "Amount"; }
+        if index == 50 { return "Width"; }
+        if index == 51 { return "Depth"; }
+        if index == 52 { return "Detail"; }
+        if index == 53 { return "Center Focus"; }
+        return "Parameter";
+    }
+    fn spatial_caption(index: USize) -> Utf8 {
+        if index==49 { return "Blend binaural and room cues"; }
+        if index==50 { return "Virtual speaker width / ear delay"; }
+        if index==51 { return "Short directional room reflections"; }
+        if index==52 { return "Pinna cues / transient protection"; }
+        return "Protect vocals and the central image";
+    }
+    fn ui_spatial(scene: &mut Buffer<U64>, input: &ForeignBuffer<F64>) -> Unit {
+        let enabled: Bool=input[48]>=0.5;
+        let text: U64=U64(607403775);
+        let dim: U64=U64(1095851007);
+        let mapText: U64=U64(3773954815);
+        let mapDim: U64=U64(2444082431);
+        let mut accent: U64=U64(2123801855);
+        if enabled { accent=U64(1540423679); }
+        metal_plate(scene,18,84,554,604,14);
+        screw(scene,556,100);
+        add_text(scene,40,107,30,text,"Soundstage");
+        add_text(scene,41,154,12,dim,"BINAURAL / VIRTUAL ROOM MAP");
+        recessed_display(scene,40,186,510,463,10);
+        add_rect(scene,79,409,432,1,0,U64(961766143));
+        add_rect(scene,295,231,1,355,0,U64(961766143));
+        let rx: USize=70+154*percent(input[50])/100;
+        let ry: USize=44+114*percent(input[51])/100;
+        let mut outer: U64=U64(641617407);
+        let mut middle: U64=U64(759782399);
+        let mut inner: U64=U64(810377471);
+        if enabled { outer=U64(373184767);middle=U64(593263359);inner=U64(830447359); }
+        add_ellipse(scene,295,409,rx,ry,outer);
+        add_ellipse(scene,295,409,rx*3/4,ry*3/4,middle);
+        add_ellipse(scene,295,409,rx/2,ry/2,inner);
+        // Fixed virtual loudspeaker directions; the ellipse is a control map, not source tracking.
+        add_line(scene,195,309,295,409,2,accent);
+        add_line(scene,395,309,295,409,2,accent);
+        let reflectX: USize=rx/2+84;
+        let reflectY: USize=409-ry/3;
+        add_line(scene,195,309,295-reflectX,reflectY,1,mapDim);
+        add_line(scene,295-reflectX,reflectY,295,409,1,mapDim);
+        add_line(scene,395,309,295+reflectX,reflectY,1,mapDim);
+        add_line(scene,295+reflectX,reflectY,295,409,1,mapDim);
+        glass_lamp(scene,195,309,9,enabled);
+        glass_lamp(scene,395,309,9,enabled);
+        add_text(scene,188,282,12,mapText,"L");
+        add_text(scene,388,282,12,mapText,"R");
+        glass_lamp(scene,295,409,10,enabled);
+        add_text(scene,262,431,11,mapText,"LISTENER");
+        add_text(scene,269,210,11,mapDim,"FRONT");
+        add_text(scene,270,599,11,mapDim,"REAR");
+        add_text(scene,65,667,10,dim,"LEFT");
+        add_text(scene,478,667,10,dim,"RIGHT");
+        add_text(scene,262,667,10,dim,"CENTER");
+
+        metal_plate(scene,594,84,412,60,10);
+        add_text(scene,615,105,14,text,"Binaural processing");
+        let mut state: Utf8="OFF";
+        if enabled { state="ON"; }
+        metal_button(scene,921,96,66,34,8,enabled);
+        let mut ink: U64=U64(641155327);if enabled { ink=U64(3774283775); }
+        add_text(scene,938,105,12,ink,state);
+        for index in 49..54 {
+            let y: USize=155+(index-49)*106;
+            let level: USize=percent(input[index]);
+            metal_plate(scene,594,y,412,92,10);
+            add_text(scene,615,y+10,17,text,title_for(index));
+            fit_text(scene,615,y+35,370,12,dim,spatial_caption(index));
+            add_fader(scene,615,y+65,320,input[index],accent);
+            add_percent(scene,949,y+62,level,text);
+        }
+    }
+    record Control repr(C) { x: USize; y: USize; w: USize; h: USize; kind: USize; }
+    fn layout(page: U32, index: USize) -> Control {
+        if page==U32(0) && index==2 { return Control(38,134,223,57,1); }
+        if page==U32(0) && index==3 { return Control(279,134,223,57,1); }
+        if page==U32(0) && index==8 { return Control(520,134,223,57,1); }
+        if page==U32(0) && index==10 { return Control(761,134,223,57,1); }
+        if page==U32(0) && index==4 { return Control(54,304,184,139,2); }
+        if page==U32(0) && index==5 { return Control(295,304,184,139,2); }
+        if page==U32(0) && index==6 { return Control(536,304,184,139,2); }
+        if page==U32(0) && index==7 { return Control(777,304,184,139,2); }
+        if page==U32(0) && index==11 { return Control(38,491,288,60,1); }
+        if page==U32(0) && index==12 { return Control(38,566,288,110,5); }
+        if page==U32(0) && index==13 { return Control(355,491,304,56,1); }
+        if page==U32(0) && index==14 { return Control(680,491,304,56,1); }
+        if page==U32(0) && index==15 { return Control(358,550,145,140,2); }
+        if page==U32(0) && index==16 { return Control(516,550,145,140,2); }
+        if page==U32(0) && index==17 { return Control(674,550,145,140,2); }
+        if page==U32(0) && index==18 { return Control(832,550,145,140,2); }
+        if page==U32(2) && index==19 { return Control(38,125,223,60,1); }
+        if page==U32(2) && index==40 { return Control(279,125,223,60,1); }
+        if page==U32(2) && index==20 { return Control(520,125,223,130,5); }
+        if page==U32(2) && index==21 { return Control(761,125,223,130,5); }
+        if page==U32(2) && index==22 { return Control(38,306,288,60,1); }
+        if page==U32(2) && index==23 { return Control(38,374,288,60,1); }
+        if page==U32(2) && index==24 { return Control(38,440,137,120,2); }
+        if page==U32(2) && index==25 { return Control(189,440,137,120,2); }
+        if page==U32(2) && index==26 { return Control(38,566,137,120,2); }
+        if page==U32(2) && index==27 { return Control(189,566,137,120,2); }
+        if page==U32(2) && index==28 { return Control(368,306,288,60,1); }
+        if page==U32(2) && index==29 { return Control(368,374,288,60,1); }
+        if page==U32(2) && index==30 { return Control(368,440,137,120,2); }
+        if page==U32(2) && index==31 { return Control(519,440,137,120,2); }
+        if page==U32(2) && index==32 { return Control(368,566,137,120,2); }
+        if page==U32(2) && index==33 { return Control(519,566,137,120,2); }
+        if page==U32(2) && index==34 { return Control(698,306,288,60,1); }
+        if page==U32(2) && index==35 { return Control(698,374,288,60,1); }
+        if page==U32(2) && index==36 { return Control(698,440,137,120,2); }
+        if page==U32(2) && index==37 { return Control(849,440,137,120,2); }
+        if page==U32(2) && index==38 { return Control(698,566,137,120,2); }
+        if page==U32(2) && index==39 { return Control(849,566,137,120,2); }
+        if page==U32(3) && index==41 { return Control(46,375,300,60,3); }
+        if page==U32(3) && index==42 { return Control(362,375,300,60,3); }
+        if page==U32(3) && index==43 { return Control(723,366,240,130,5); }
+        if page==U32(4) && index==44 { return Control(54,157,184,184,2); }
+        if page==U32(4) && index==45 { return Control(295,157,184,184,2); }
+        if page==U32(4) && index==46 { return Control(536,157,184,184,2); }
+        if page==U32(4) && index==47 { return Control(777,157,184,184,2); }
+        if page==U32(4) && index==9 { return Control(38,451,288,60,1); }
+        if page==U32(4) && index==3 { return Control(368,451,288,60,1); }
+        if page==U32(4) && index==8 { return Control(698,451,288,60,1); }
+        if page==U32(3) && index==54 { return Control(38,147,223,60,4); }
+        if page==U32(3) && index==55 { return Control(279,147,223,60,4); }
+        if page==U32(3) && index==56 { return Control(520,147,223,60,4); }
+        if page==U32(3) && index==57 { return Control(761,147,223,60,4); }
+        if page==U32(3) && index==58 { return Control(745,548,240,40,4); }
+        return Control(0,0,0,0,0);
+    }
+    fn choice_text(index: USize, value: F64) -> Utf8 {
+        if index==0 {
+            let n: USize=cast<USize>(floor(value*2.0+0.5));
+            if n==0 { return "Hugo Original"; }
+            if n==1 { return "Hugo 2"; }
+            return "Custom";
+        }
+        if index==1 {
+            let n: USize=cast<USize>(floor(value*4.0+0.5));
+            if n==0 { return "4096"; }
+            if n==1 { return "8192"; }
+            if n==2 { return "16384"; }
+            if n==3 { return "32768"; }
+            return "49152";
+        }
+        if index==2 {
+            let n: USize=cast<USize>(floor(value*5.0+0.5));
+            if n==0 { return "2x"; }
+            if n==1 { return "4x"; }
+            if n==2 { return "8x"; }
+            if n==3 { return "16x"; }
+            if n==4 { return "32x"; }
+            return "64x";
+        }
+        if index==3 {
+            let n: USize=cast<USize>(floor(value*3.0+0.5));
+            if n==0 { return "Neutral"; }
+            if n==1 { return "Neutral HF roll-off"; }
+            if n==2 { return "Warm"; }
+            return "Warm HF roll-off";
+        }
+        if index==8 {
+            let n: USize=cast<USize>(floor(value*2.0+0.5));
+            if n==0 { return "Off"; }
+            if n==1 { return "4 cells / 5th"; }
+            return "10 cells / 11th";
+        }
+        if index==9 {
+            let n: USize=cast<USize>(floor(value*2.0+0.5));
+            if n==0 { return "Linear"; }
+            if n==1 { return "Minimum"; }
+            return "Hybrid";
+        }
+        if index==10 {
+            let n: USize=cast<USize>(floor(value*1.0+0.5));
+            if n==0 { return "Compatibility"; }
+            return "Adaptive linear";
+        }
+        if index==11 {
+            let n: USize=cast<USize>(floor(value*3.0+0.5));
+            if n==0 { return "Legacy v0.7"; }
+            if n==1 { return "Multibit / R-2R"; }
+            if n==2 { return "Sigma-Delta FIR 5th"; }
+            return "10-cell Array 11th";
+        }
+        if index==13 {
+            let n: USize=cast<USize>(floor(value*6.0+0.5));
+            if n==0 { return "Off"; }
+            if n==1 { return "12AX7 / ECC83"; }
+            if n==2 { return "12AU7 / ECC82"; }
+            if n==3 { return "6DJ8 / ECC88"; }
+            if n==4 { return "6L6"; }
+            if n==5 { return "6550"; }
+            return "KT88";
+        }
+        if index==14 {
+            let n: USize=cast<USize>(floor(value*1.0+0.5));
+            if n==0 { return "Single-Ended"; }
+            return "Balanced Push-Pull";
+        }
+        if index==19 {
+            let n: USize=cast<USize>(floor(value*1.0+0.5));
+            if n==0 { return "Single Valve"; }
+            return "Independent 3-band";
+        }
+        if index==40 {
+            let n: USize=cast<USize>(floor(value*1.0+0.5));
+            if n==0 { return "Full rate"; }
+            return "Fast tubes 16x";
+        }
+        if index==22 {
+            let n: USize=cast<USize>(floor(value*6.0+0.5));
+            if n==0 { return "Off"; }
+            if n==1 { return "12AX7 / ECC83"; }
+            if n==2 { return "12AU7 / ECC82"; }
+            if n==3 { return "6DJ8 / ECC88"; }
+            if n==4 { return "6L6"; }
+            if n==5 { return "6550"; }
+            return "KT88";
+        }
+        if index==23 {
+            let n: USize=cast<USize>(floor(value*1.0+0.5));
+            if n==0 { return "Single-Ended"; }
+            return "Balanced Push-Pull";
+        }
+        if index==28 {
+            let n: USize=cast<USize>(floor(value*6.0+0.5));
+            if n==0 { return "Off"; }
+            if n==1 { return "12AX7 / ECC83"; }
+            if n==2 { return "12AU7 / ECC82"; }
+            if n==3 { return "6DJ8 / ECC88"; }
+            if n==4 { return "6L6"; }
+            if n==5 { return "6550"; }
+            return "KT88";
+        }
+        if index==29 {
+            let n: USize=cast<USize>(floor(value*1.0+0.5));
+            if n==0 { return "Single-Ended"; }
+            return "Balanced Push-Pull";
+        }
+        if index==34 {
+            let n: USize=cast<USize>(floor(value*6.0+0.5));
+            if n==0 { return "Off"; }
+            if n==1 { return "12AX7 / ECC83"; }
+            if n==2 { return "12AU7 / ECC82"; }
+            if n==3 { return "6DJ8 / ECC88"; }
+            if n==4 { return "6L6"; }
+            if n==5 { return "6550"; }
+            return "KT88";
+        }
+        if index==35 {
+            let n: USize=cast<USize>(floor(value*1.0+0.5));
+            if n==0 { return "Single-Ended"; }
+            return "Balanced Push-Pull";
+        }
+        return "";
+    }
+    fn control_title(index: USize) -> Utf8 {
+        if index==0 { return "DSP Profile"; }
+        if index==1 { return "Custom FIR Length"; }
+        if index==2 { return "Oversampling"; }
+        if index==3 { return "Filter"; }
+        if index==4 { return "Crossfeed"; }
+        if index==5 { return "DAC Character"; }
+        if index==6 { return "Output Gain"; }
+        if index==7 { return "Dry / Wet"; }
+        if index==8 { return "Pulse Study"; }
+        if index==9 { return "Reconstruction Phase"; }
+        if index==10 { return "LIVE Optimization"; }
+        if index==11 { return "DAC Architecture"; }
+        if index==12 { return "Element Mismatch"; }
+        if index==13 { return "Valve Type"; }
+        if index==14 { return "Output Topology"; }
+        if index==15 { return "Drive"; }
+        if index==16 { return "Bias"; }
+        if index==17 { return "Sag"; }
+        if index==18 { return "Mix"; }
+        if index==19 { return "Valve Routing"; }
+        if index==20 { return "Low / Mid Crossover"; }
+        if index==21 { return "Mid / High Crossover"; }
+        if index==40 { return "Tube CPU Mode"; }
+        if index==41 { return "AUTO LEVEL"; }
+        if index==42 { return "PEAK LIMITER 4x"; }
+        if index==43 { return "Peak Ceiling"; }
+        if index==44 { return "WTA Focus"; }
+        if index==45 { return "Phase Motion"; }
+        if index==46 { return "HF Tone"; }
+        if index==47 { return "Pulse Color"; }
+        if index==54 { return "Laptop Valve - exact"; }
+        if index==55 { return "Laptop Valve - safer"; }
+        if index==56 { return "Save preset..."; }
+        if index==57 { return "Load preset..."; }
+        if index==58 { return "Analyze valves"; }
+        if index==22 { return "Valve Type"; }
+        if index==23 { return "Output Topology"; }
+        if index==24 { return "Drive"; }
+        if index==25 { return "Bias"; }
+        if index==26 { return "Sag"; }
+        if index==27 { return "Mix"; }
+        if index==28 { return "Valve Type"; }
+        if index==29 { return "Output Topology"; }
+        if index==30 { return "Drive"; }
+        if index==31 { return "Bias"; }
+        if index==32 { return "Sag"; }
+        if index==33 { return "Mix"; }
+        if index==34 { return "Valve Type"; }
+        if index==35 { return "Output Topology"; }
+        if index==36 { return "Drive"; }
+        if index==37 { return "Bias"; }
+        if index==38 { return "Sag"; }
+        if index==39 { return "Mix"; }
+        return title_for(index);
+    }
+    fn physical_value(index: USize, value: F64) -> F64 {
+        if index==6 { return -24.0+36.0*value; }
+        if index==43 { return -12.0+11.9*value; }
+        if index==20 { return 40.0+1360.0*value; }
+        if index==21 { return 900.0+11100.0*value; }
+        if index==15 || index==24 || index==30 || index==36 { return 36.0*value; }
+        if index==16 || index==25 || index==31 || index==37 { return -100.0+200.0*value; }
+        return 100.0*value;
+    }
+    fn add_value(scene: &mut Buffer<U64>, x: USize, y: USize, index: USize, value: F64) -> Unit {
+        let v: F64=physical_value(index,value);
+        let hz: Bool=index==20 || index==21;
+        let db: Bool=index==6 || index==15 || index==24 || index==30 || index==36 || index==43;
+        let mut n: USize=cast<USize>(floor(abs(v)*10.0+0.5));
+        if hz { n=cast<USize>(floor(abs(v)+0.5)); }
+        let mut whole: USize=n/10;
+        if hz { whole=n; }
+        let mut digits: USize=1;
+        let mut divisor: USize=1;
+        for j in 0..5 { if whole/divisor>=10 { divisor=divisor*10;digits=digits+1; } }
+        let mut length: USize=digits+3;
+        if !hz { length=length+2; }
+        if !hz && !db { length=length-1; }
+        if v<0.0 && n>0 { length=length+1; }
+        let left: USize=x-length*6;
+        push(scene,U64(7));push(scene,cast<U64>(left)*U64(16));push(scene,cast<U64>(y)*U64(16));
+        push(scene,U64(14)*U64(16));push(scene,U64(20));push(scene,U64(0));push(scene,U64(422262527));
+        push(scene,cast<U64>(length));
+        if v<0.0 && n>0 { push(scene,U64(45)); }
+        for j in 0..digits { push(scene,cast<U64>(48+(whole/divisor)%10));if divisor>1 { divisor=divisor/10; } }
+        if !hz { push(scene,U64(46));push(scene,cast<U64>(48+n%10)); }
+        push(scene,U64(32));
+        if hz { push(scene,U64(72));push(scene,U64(122)); }
+        else if db { push(scene,U64(100));push(scene,U64(66)); }
+        else { push(scene,U64(37)); }
+    }
+    fn panel(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, h: USize, label: Utf8) -> Unit {
+        metal_plate(scene,x,y,w,h,12);
+        add_text(scene,x+18,y+12,15,U64(642011647),label);
+        screw(scene,x+w-16,y+16);
+    }
+    fn draw_control(scene: &mut Buffer<U64>, c: &Control, index: USize, value: F64) -> Unit {
+        if c.kind==1 {
+            fit_text(scene,c.x,c.y,c.w,14,U64(927289087),control_title(index));
+            recessed_display(scene,c.x,c.y+22,c.w,33,6);
+            fit_text(scene,c.x+10,c.y+31,c.w-42,14,U64(3639869439),choice_text(index,value));
+            add_rect(scene,c.x+c.w-31,c.y+25,1,27,0,U64(1399420671));
+            glass_lamp(scene,c.x+c.w-17,c.y+38,10,true);
+            add_line(scene,c.x+c.w-23,c.y+35,c.x+c.w-17,c.y+41,2,U64(4026269695));
+            add_line(scene,c.x+c.w-17,c.y+41,c.x+c.w-11,c.y+35,2,U64(4026269695));
+        }
+        if c.kind==2 {
+            let cx: USize=c.x+c.w/2;
+            let mut cy: USize=c.y+60;
+            let mut radius: USize=32;
+            if index>=44 && index<=47 { cy=c.y+91;radius=52; }
+            center_text(scene,c.x+8,c.y,c.w-16,14,U64(927289087),control_title(index));
+            // Machined recess, dark knurled wheel and spun aluminum cap.
+            add_ellipse(scene,cx,cy+2,radius+3,radius+3,U64(1651340543));
+            metal_disc(scene,cx,cy,radius+2,U64(910248703),U64(4059362815));
+            add_ellipse(scene,cx,cy,radius,radius,U64(286859519));
+            add_arc(scene,cx,cy,radius+6,1.0,U64(1398893567));
+            add_arc(scene,cx,cy,radius+6,value,U64(379309055));
+            for k in 0..24 {
+                let a: F64=6.283185307179586*cast<F64>(k)/24.0;
+                let px: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius-3)*sin(a)+0.5));
+                let py: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius-3)*cos(a)+0.5));
+                let qx: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius-7)*sin(a)+0.5));
+                let qy: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius-7)*cos(a)+0.5));
+                add_line(scene,px,py,qx,qy,1,U64(1668446975));
+            }
+            metal_disc(scene,cx,cy,radius-9,U64(3099773183),U64(1112496127));
+            spun_cap(scene,cx,cy,radius-11);
+            let a: F64=-2.356194490192345+4.71238898038469*value;
+            let x0: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius/2)*sin(a)+0.5));
+            let y0: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius/2)*cos(a)+0.5));
+            let x1: USize=cast<USize>(floor(cast<F64>(cx)+cast<F64>(radius-5)*sin(a)+0.5));
+            let y1: USize=cast<USize>(floor(cast<F64>(cy)-cast<F64>(radius-5)*cos(a)+0.5));
+            // The pointer is a milled dark slot with a bright edge.
+            add_line(scene,x0,y0,x1,y1,4,U64(641089535));
+            add_line(scene,x0,y0,x1,y1,2,U64(3858431999));
+            add_value(scene,cx,cy+radius+13,index,value);
+        }
+        if c.kind==5 {
+            fit_text(scene,c.x,c.y,c.w,14,U64(927289087),control_title(index));
+            let mut position: F64=value;
+            if (index==20 || index==21) && value>0.0 {position=exp(log(value)*0.4);}
+            add_fader(scene,c.x+12,c.y+38,c.w-24,position,U64(308972799));
+            add_value(scene,c.x+c.w/2,c.y+70,index,value);
+        }
+        if c.kind==3 || c.kind==4 {
+            let selected: Bool=c.kind==3 && value>=0.5;
+            let mut labelColor: U64=U64(607403775);
+            if selected { labelColor=U64(3874814975); }
+            metal_button(scene,c.x,c.y,c.w,c.h,7,selected);
+            if index==54 || index==55 {
+                add_text(scene,c.x+12,c.y+9,15,labelColor,"Laptop Valve");
+                let mut mode: Utf8="EXACT";if index==55 { mode="SAFER"; }
+                add_text(scene,c.x+12,c.y+33,12,U64(308972799),mode);
+            } else {
+                let mut available: USize=c.w-24;if c.kind==3 { available=c.w-72; }
+                let mut labelY: USize=c.y+20;
+                if index==58 {labelY=c.y+12;}
+                fit_text(scene,c.x+12,labelY,available,15,labelColor,control_title(index));
+            }
+            if c.kind==3 {
+                let mut text: Utf8="OFF";
+                if value>=0.5 { text="ON"; }
+                glass_lamp(scene,c.x+c.w-63,c.y+28,7,selected);
+                add_text(scene,c.x+c.w-50,c.y+20,15,labelColor,text);
+            }
+        }
+    }
+    fn draw_dsp(scene: &mut Buffer<U64>, input: &ForeignBuffer<F64>, page: U32, status: U32) -> Unit {
+        if page==U32(0) {
+            panel(scene,18,84,988,175,"RECONSTRUCTION");
+            add_text(scene,38,215,13,U64(927289087),"LIVE reconstruction / oversampling and DAC filter");
+            panel(scene,18,270,988,173,"TONE");
+            panel(scene,18,454,315,246,"DAC");
+            panel(scene,344,454,662,246,"VALVE");
+        }
+        if page==U32(2) {
+            panel(scene,18,84,988,180,"3-BAND / ROUTING");
+            panel(scene,18,272,318,428,"LOW");
+            panel(scene,348,272,318,428,"MID");
+            panel(scene,678,272,328,428,"HIGH");
+        }
+        if page==U32(3) {
+            panel(scene,18,84,988,222,"PRESETS");
+            add_text(scene,38,120,13,U64(927289087),"ACHORD settings / .chordpreset");
+            let mut msg: Utf8="Save or load all settings, including Soundstage.";
+            if status==U32(1) { msg="Preset saved."; }
+            if status==U32(2) { msg="Preset loaded."; }
+            if status==U32(3) { msg="Preset save failed."; }
+            if status==U32(4) { msg="Invalid preset or read error."; }
+            if status==U32(5) { msg="Exact: +12 dB output; clipping possible."; }
+            if status==U32(6) { msg="Safer: auto match and -1 dB peak ceiling."; }
+            if status==U32(7) { msg="File dialog failed."; }
+            add_text(scene,38,228,16,U64(422262527),msg);
+            add_text(scene,38,265,13,U64(927289087),"Original JUCE presets and DLM Soundstage settings are supported.");
+            panel(scene,18,320,988,205,"OUTPUT");
+            panel(scene,18,540,988,160,"VALVE HARMONICS (dBc) / OFFLINE");
+        }
+        if page==U32(4) {
+            panel(scene,18,84,988,314,"COLOR");
+            add_text(scene,38,124,13,U64(927289087),"Creative reconstruction and DAC voicing");
+            center_text(scene,54,354,184,12,U64(927289087),"Signal definition");
+            center_text(scene,295,354,184,12,U64(927289087),"Phase contour");
+            center_text(scene,536,354,184,12,U64(927289087),"HF filter depth");
+            center_text(scene,777,354,184,12,U64(927289087),"DAC pulse color");
+            panel(scene,18,412,988,288,"MODES");
+            add_text(scene,38,538,13,U64(927289087),"Filter and Pulse Study are shared with MAIN.");
+            add_text(scene,38,576,13,U64(927289087),"Phase Motion follows Reconstruction Phase.");
+            add_text(scene,38,604,13,U64(927289087),"HF Tone follows the selected Filter.");
+        }
+        for i in 0..59 {
+            let c: Control=layout(page,i);
+            if c.kind!=0 {
+                let mut value: F64=0.0;
+                if i<48 { value=input[i]; }
+                draw_control(scene,&c,i,value);
+            }
+        }
+    }
+    fn harmonic_text(scene: &mut Buffer<U64>, x: USize, y: USize, value: F64) -> Unit {
+        let n: USize=cast<USize>(floor(min_ui(abs(value),9999.9)*10.0+0.5));
+        let whole: USize=n/10;
+        let mut divisor: USize=1;let mut digits: USize=1;
+        for j in 0..4 {if whole/divisor>=10 {divisor=divisor*10;digits=digits+1;}}
+        let mut length: USize=digits+2;if value<0.0 && n>0 {length=length+1;}
+        push(scene,U64(7));push(scene,cast<U64>(x)*U64(16));push(scene,cast<U64>(y)*U64(16));
+        push(scene,U64(12)*U64(16));push(scene,U64(20));push(scene,U64(0));push(scene,U64(422262527));
+        push(scene,cast<U64>(length));
+        if value<0.0 && n>0 {push(scene,U64(45));}
+        for j in 0..digits {push(scene,cast<U64>(48+(whole/divisor)%10));if divisor>1 {divisor=divisor/10;}}
+        push(scene,U64(46));push(scene,cast<U64>(48+n%10));
+    }
+    fn min_ui(x: F64, upper: F64) -> F64 {if x>upper {return upper;} return x;}
+    fn draw_harmonics(scene: &mut Buffer<U64>, input: &ForeignBuffer<F64>, count: USize) -> Unit {
+        if count<91 {add_text(scene,38,600,14,U64(927289087),"Analyze isolated valves at 375 / 1125 / 6000 Hz.");return;}
+        if input[54]<0.0 {add_text(scene,38,600,14,U64(927289087),"Analysis failed. Try again.");return;}
+        if input[54]==0.0 {add_text(scene,38,600,14,U64(927289087),"Analyze isolated valves at 375 / 1125 / 6000 Hz.");return;}
+        for b in 0..3 {
+            let x: USize=38+322*b;let o: USize=55+12*b;
+            let mut label: Utf8="LOW / 375 Hz";if b==1 {label="MID / 1125 Hz";}if b==2 {label="HIGH / 6000 Hz";}
+            add_text(scene,x,591,12,U64(308972799),label);
+            if input[o]>0.0 {
+                for h in 1..10 {
+                    let mut db: F64=input[o+h];if db< -120.0 {db= -120.0;}if db>0.0 {db=0.0;}
+                    let height: USize=cast<USize>(floor((db+120.0)*40.0/120.0+0.5));
+                    let bx: USize=x+(h-1)*32;
+                    add_rect(scene,bx,610,23,40,1,U64(1314941951));
+                    add_rect(scene,bx+1,611,21,38,1,U64(506148095));
+                    if height>0 {add_rect(scene,bx,650-height,23,height,1,U64(632083967));}
+                    harmonic_text(scene,bx,652,cast<F64>(h+1));
+                }
+                add_text(scene,x,675,12,U64(927289087),"H2");harmonic_text(scene,x+28,675,input[o+1]);
+                add_text(scene,x+98,675,12,U64(927289087),"H3");harmonic_text(scene,x+126,675,input[o+2]);
+                add_text(scene,x+196,675,12,U64(927289087),"THD5%");harmonic_text(scene,x+246,675,input[o+10]);
+            } else {add_text(scene,x,626,13,U64(927289087),"Valve off");}
+        }
+    }
+    fn ui_paint(e: &mut Editor, input: ForeignBuffer<F64>, page: U32, count: USize) -> Unit {
+        let mut scene: Buffer<U64> = buffer<U64>(0);
+        add_rect(&mut scene,0,0,1024,736,0,U64(573322239));
+        metal_gradient(&mut scene,0,0,1024,68,0,U64(3773229567),U64(2628301055));
+        add_rect(&mut scene,0,0,1024,2,0,U64(4076205823));
+        add_rect(&mut scene,0,66,1024,2,0,U64(219487487));
+        add_text(&mut scene,20,17,25,U64(4109891839),"ACHORD");
+        add_text(&mut scene,20,16,25,U64(641155327),"ACHORD");
+
+        let tab0: Bool=page==U32(0);
+        let mut ink0: U64=U64(607403775);
+        if tab0 { ink0=U64(3824680959); }
+        metal_button(&mut scene,402,12,100,42,7,tab0);
+        add_text(&mut scene,416,26,13,ink0,"MAIN");
+        let tab2: Bool=page==U32(2);
+        let mut ink2: U64=U64(607403775);
+        if tab2 { ink2=U64(3824680959); }
+        metal_button(&mut scene,510,12,100,42,7,tab2);
+        add_text(&mut scene,524,26,13,ink2,"3-BAND");
+        let tab3: Bool=page==U32(3);
+        let mut ink3: U64=U64(607403775);
+        if tab3 { ink3=U64(3824680959); }
+        metal_button(&mut scene,618,12,100,42,7,tab3);
+        add_text(&mut scene,632,26,13,ink3,"OUTPUT");
+        let tab4: Bool=page==U32(4);
+        let mut ink4: U64=U64(607403775);
+        if tab4 { ink4=U64(3824680959); }
+        metal_button(&mut scene,726,12,100,42,7,tab4);
+        add_text(&mut scene,740,26,13,ink4,"COLOR");
+        let tab1: Bool=page==U32(1);
+        let mut ink1: U64=U64(607403775);
+        if tab1 { ink1=U64(3824680959); }
+        metal_button(&mut scene,834,12,172,42,7,tab1);
+        add_text(&mut scene,848,26,13,ink1,"SOUNDSTAGE");
+        if page==U32(1) { ui_spatial(&mut scene,&input); }
+        else { draw_dsp(&mut scene,&input,page,e.status); }
+        if page==U32(3) {draw_harmonics(&mut scene,&input,count);}
+        metal_gradient(&mut scene,0,712,1024,24,0,U64(1011438335),U64(404826623));
+        add_rect(&mut scene,0,712,1024,1,0,U64(1752662271));
+        add_text(&mut scene,22,718,11,U64(3369920255),"VST3  /  173 SAMPLES LATENCY");
+        window_scene(&e.window,&scene,e.width,e.height,e.width,1024);
+    }
+    export unsafe fn live_ui_create(parent: USize) -> OpaqueHandle {
+        let editor: Box<Editor> = box<Editor>(Editor(window_child(parent,"ACHORD",1024,736),1024,736,U32(0)));
+        return handle(into_raw(move editor));
+    }
+    // The Win32 VST3 adapter may own the child HWND while DLM owns its renderer.
+    export unsafe fn live_ui_attach(surface: USize) -> OpaqueHandle {
+        let editor: Box<Editor> = box<Editor>(Editor(window_attach(surface,1024,736),1024,736,U32(0)));
+        return handle(into_raw(move editor));
+    }
+    export unsafe fn live_ui_handle(h: OpaqueHandle) -> USize {
+        let e: Ptr<Editor> = handle_ptr<Editor>(h);
+        return window_handle(&(*e).window);
+    }
+    export unsafe fn live_ui_resize(h: OpaqueHandle, width: USize, height: USize) -> Unit {
+        let e: Ptr<Editor> = handle_ptr<Editor>(h);
+        if width > 0 && height > 0 {
+            (*e).width = width;(*e).height = height;
+            window_resize(&(*e).window,width,height);
+        }
+    }
+    export unsafe fn live_ui_draw(h: OpaqueHandle, values: Ptr<F64>, count: USize) -> Unit {
+        live_ui_draw_page(h,values,count,U32(0));
+    }
+    export unsafe fn live_ui_draw_page(h: OpaqueHandle, values: Ptr<F64>, count: USize, page: U32) -> Unit {
+        if page>U32(4) || count<48 || (page==U32(1) && count<54) { return; }
+        let e: Ptr<Editor> = handle_ptr<Editor>(h);
+        let input: ForeignBuffer<F64> = foreign(values,count);
+        ui_paint(&mut (*e),move input,page,count);
+    }
+    export unsafe fn live_ui_preset_status(h: OpaqueHandle, status: U32) -> Unit {
+        let e: Ptr<Editor> = handle_ptr<Editor>(h);
+        (*e).status=status;
+    }
+    export fn live_ui_tab_at(x: USize, y: USize, width: USize, height: USize) -> I32 {
+        if x>=width || y>=height { return -1; }
+        let u: USize=x*1024/width;
+        let v: USize=y*1024/width;
+        if v<12 || v>=54 { return -1; }
+        if u>=402 && u<502 { return 0; }
+        if u>=510 && u<610 { return 2; }
+        if u>=618 && u<718 { return 3; }
+        if u>=726 && u<826 { return 4; }
+        if u>=834 && u<1006 { return 1; }
+        return -1;
+    }
+    export fn live_ui_page_hit(page: U32, x: USize, y: USize, width: USize, height: USize) -> I32 {
+        if page>U32(4) || x>=width || y>=height { return -1; }
+        let u: USize=x*1024/width;
+        let v: USize=y*1024/width;
+        if page!=U32(1) {
+            for i in 0..59 {
+                let c: Control=layout(page,i);
+                if c.kind!=0 && u>=c.x && u<c.x+c.w && v>=c.y && v<c.y+c.h {
+                    if c.kind==5 && (v<c.y+26 || v>=c.y+60) { return -1; }
+                    return cast<I32>(i);
+                }
+            }
+            return -1;
+        }
+        if u<594 || u>=1006 { return -1; }
+        if v>=84 && v<144 { return 48; }
+        if v<155 || v>=685 || u<605 || u>=947 { return -1; }
+        let row: USize=(v-155)%106;
+        if row<55 || row>=84 { return -1; }
+        return cast<I32>(49+(v-155)/106);
+    }
+    export fn live_ui_hit(x: USize, y: USize, width: USize, height: USize) -> I32 {
+        return live_ui_page_hit(U32(0),x,y,width,height);
+    }
+    export fn live_ui_slider_value(x: USize, width: USize, index: USize) -> F64 {
+        if width==0 || index==48 || index>=54 { return 0.0; }
+        let mut left: USize=615;
+        let mut length: USize=320;
+        if index<48 {
+            let mut c: Control=layout(U32(0),index);
+            if c.kind==0 { c=layout(U32(2),index); }
+            if c.kind==0 { c=layout(U32(3),index); }
+            if c.kind==0 { c=layout(U32(4),index); }
+            if c.kind==0 { return 0.0; }
+            left=c.x;length=c.w;
+            if c.kind==5 { left=c.x+12;length=c.w-24; }
+        }
+        let u: USize=x*1024/width;
+        if u<=left { return 0.0; }
+        if u>=left+length { return 1.0; }
+        let position: F64=cast<F64>(u-left)/cast<F64>(length);
+        if index==20 || index==21 {return position*position*sqrt(position);}
+        return position;
+    }
+    export unsafe fn live_ui_destroy(h: OpaqueHandle) -> Unit {
+        let e: Box<Editor> = from_raw(handle_ptr<Editor>(h));
+    }
+}

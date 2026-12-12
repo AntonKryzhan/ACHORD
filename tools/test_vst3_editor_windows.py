@@ -1,0 +1,297 @@
+"""Real Win32 IPlugView / DLM vector-editor smoke test.
+
+Run in an interactive Windows desktop (not a service or headless CI):
+    py -3 tools\\test_vst3_editor_windows.py
+The test creates a visible host parent HWND, checks rendered pixels and edits parameters.
+"""
+import ctypes as c
+from pathlib import Path
+import os
+import sys
+import time
+
+if os.name != 'nt':
+    sys.exit('This test requires a Windows desktop')
+
+# A blocked IPlugView callback cannot be interrupted by a Python message-loop
+# deadline. Run the required build smoke test in a disposable host process.
+if '--open-only' in sys.argv and '--worker' not in sys.argv:
+    import subprocess
+    try:
+        result = subprocess.run([sys.executable, __file__, *sys.argv[1:], '--worker'], timeout=60)
+        sys.exit(result.returncode)
+    except subprocess.TimeoutExpired:
+        sys.exit('GUI smoke test timed out: see %TEMP%\\ACHORD-GUI.log')
+
+bundle = Path('dist/vst3-windows-achord/ACHORD.vst3/Contents/x86_64-win')
+plugin = (Path(sys.argv[1]) if len(sys.argv) > 1 else bundle / 'ACHORD.vst3').resolve()
+if not plugin.is_file():
+    sys.exit(f'VST3 module not found: {plugin}')
+path_guard = os.add_dll_directory(str(plugin.parent))
+lib = c.CDLL(str(plugin))
+if hasattr(lib, 'chord_ui_last_error'):
+    ui_last_error = lib.chord_ui_last_error
+else:
+    ui_runtime = c.CDLL(str(plugin.parent / 'CHORDlike-LIVE-DLM-UI.dll'))
+    ui_last_error = ui_runtime.dlm_native_last_error
+ui_last_error.argtypes = []
+ui_last_error.restype = c.c_char_p
+lib.InitDll.argtypes = []
+lib.InitDll.restype = c.c_int
+lib.ExitDll.argtypes = []
+lib.ExitDll.restype = c.c_int
+assert lib.InitDll() == 1, 'InitDll failed'
+lib.GetPluginFactory.restype = c.c_void_p
+ptr, i32, u32 = c.c_void_p, c.c_int32, c.c_uint32
+
+class ClassInfo(c.Structure):
+    _fields_ = [('cid', c.c_char * 16), ('cardinality', i32), ('category', c.c_char * 32), ('name', c.c_char * 64)]
+
+class ParamInfo(c.Structure):
+    _fields_ = [('id', u32), ('title', c.c_uint16 * 128), ('shortTitle', c.c_uint16 * 128),
+                ('units', c.c_uint16 * 128), ('steps', i32), ('default', c.c_double),
+                ('unitId', i32), ('flags', i32)]
+
+class Rect(c.Structure):
+    _fields_ = [('left', i32), ('top', i32), ('right', i32), ('bottom', i32)]
+
+def method(obj, index, ret, *args):
+    table = c.cast(obj, c.POINTER(ptr))[0]
+    address = c.cast(table, c.POINTER(ptr))[index]
+    return c.WINFUNCTYPE(ret, ptr, *args)(address)
+
+def uid(a, b, d, e):
+    return c.create_string_buffer(a.to_bytes(4, 'little') + bytes((b >> 16 & 255, b >> 24 & 255, b & 255, b >> 8 & 255)) +
+                                  d.to_bytes(4, 'big') + e.to_bytes(4, 'big'), 16)
+
+factory = lib.GetPluginFactory()
+assert factory
+assert method(factory, 4, i32)(factory) == 2
+cl = ClassInfo()
+assert method(factory, 5, i32, i32, ptr)(factory, 1, c.byref(cl)) == 0
+controller = ptr()
+unknown = uid(0, 0, 0xC0000000, 0x46)
+class_id = c.create_string_buffer(bytes(cl.cid), 16)
+assert method(factory, 6, i32, ptr, ptr, ptr)(factory, c.cast(class_id, ptr), c.cast(unknown, ptr), c.byref(controller)) == 0
+view = ptr()
+user32 = c.windll.user32
+user32.CreateWindowExW.restype = ptr
+user32.CreateWindowExW.argtypes = [u32, c.c_wchar_p, c.c_wchar_p, u32, i32, i32, i32, i32, ptr, ptr, ptr, ptr]
+user32.GetWindow.restype = ptr
+user32.GetWindow.argtypes = [ptr, u32]
+user32.SendMessageW.restype = c.c_ssize_t
+user32.SendMessageW.argtypes = [ptr, u32, c.c_size_t, c.c_ssize_t]
+user32.DestroyWindow.argtypes = [ptr]
+user32.SetWindowTextW.argtypes = [ptr, c.c_wchar_p]
+user32.SetWindowTextW.restype = c.c_int
+user32.LoadIconW.argtypes = [ptr, ptr]
+user32.LoadIconW.restype = ptr
+class Msg(c.Structure):
+    _fields_ = [('hwnd',ptr),('message',u32),('wParam',c.c_size_t),('lParam',c.c_ssize_t),
+                ('time',u32),('x',i32),('y',i32),('lPrivate',u32)]
+user32.PeekMessageW.argtypes = [ptr,ptr,u32,u32,u32]
+user32.TranslateMessage.argtypes = [ptr]
+user32.DispatchMessageW.argtypes = [ptr]
+user32.DispatchMessageW.restype = c.c_ssize_t
+user32.ShowWindow.argtypes = [ptr,i32]
+user32.IsWindowVisible.argtypes = [ptr]
+user32.IsWindowVisible.restype = i32
+user32.GetParent.argtypes = [ptr]
+user32.GetParent.restype = ptr
+
+def pump():
+    msg = Msg()
+    while user32.PeekMessageW(c.byref(msg),None,0,0,1):
+        user32.TranslateMessage(c.byref(msg))
+        user32.DispatchMessageW(c.byref(msg))
+
+def wait_painted(child, tab):
+    deadline = time.monotonic() + 10
+    while True:
+        pump()
+        error = ui_last_error()
+        if error: raise RuntimeError(f'DLM UI error: {error!r}')
+        try:
+            assert user32.IsWindowVisible(child), 'Editor HWND is hidden'
+            assert_painted(child,tab)
+            return
+        except AssertionError:
+            if time.monotonic() >= deadline: raise
+        time.sleep(0.02)
+
+WM_GETICON, WM_SETICON = 0x007f, 0x0080
+ICON_SMALL, ICON_BIG = 0, 1
+user32.GetDC.argtypes = [ptr]
+user32.GetDC.restype = ptr
+user32.ReleaseDC.argtypes = [ptr, ptr]
+user32.ReleaseDC.restype = c.c_int
+gdi32 = c.windll.gdi32
+gdi32.GetPixel.argtypes = [ptr, i32, i32]
+gdi32.GetPixel.restype = u32
+
+
+def assert_painted(child, active_tab):
+    error = ui_last_error()
+    assert not error, f'DLM UI render error: {error!r}'
+    dc = user32.GetDC(child)
+    assert dc, 'Cannot read editor client pixels'
+    try:
+        background = gdi32.GetPixel(dc, 5, 80)
+        assert background == 0x332c22, f'Editor background was not painted: {background:#010x}'
+        for tab in (402, 510, 618, 726, 834):
+            pixel = gdi32.GetPixel(dc, tab + 25, 20)
+            expected = 0x5d523e if tab == active_tab else 0xe1ddd8
+            assert pixel == expected, f'Tab {tab} pixel {pixel:#010x}, expected {expected:#010x}'
+    finally:
+        user32.ReleaseDC(child, dc)
+
+def click(child, x, y):
+    coords = (y << 16) | x
+    user32.SendMessageW(child, 0x0201, 1, coords)
+    user32.SendMessageW(child, 0x0202, 0, coords)
+    user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
+
+
+def assert_fader(child, controller, index, left, right, y, tab, accent=0x8c6a12):
+    info = ParamInfo()
+    assert method(controller, 9, i32, i32, ptr)(controller, index, c.byref(info)) == 0
+    get = method(controller, 14, c.c_double, u32)
+    for x in (left, (left + right) // 2, right):
+        click(child, x, y)
+        expected = (x - left) / (right - left)
+        if index in (20, 21): expected = expected ** 2.5
+        assert abs(get(controller, info.id) - expected) < 1e-8, (index, x, get(controller, info.id), expected)
+        assert_painted(child, tab)
+        dc = user32.GetDC(child)
+        assert dc
+        try:
+            # Track samples well away from the handle and rounded endpoints.
+            a = gdi32.GetPixel(dc, left + 20, y)
+            b = gdi32.GetPixel(dc, right - 20, y)
+            track = 0x221b12
+            assert a == (track if x == left else accent), (index, x, a)
+            assert b == (accent if x == right else track), (index, x, b)
+        finally:
+            user32.ReleaseDC(child, dc)
+    # Return to the midpoint and check the cyan marker on the metal thumb.
+    middle = (left + right) // 2
+    click(child, middle, y)
+    dc = user32.GetDC(child)
+    assert dc
+    try:
+        assert gdi32.GetPixel(dc, middle, y) == 0xfff5d3, (index, 'metal thumb marker')
+    finally:
+        user32.ReleaseDC(child, dc)
+
+
+parent = ptr()
+try:
+    assert method(controller, 3, i32, ptr)(controller, None) == 0
+    view = method(controller, 17, ptr, c.c_char_p)(controller, b'editor')
+    assert view, 'createView did not return an editor'
+    assert method(view, 3, i32, c.c_char_p)(view, b'HWND') == 0
+    size = Rect()
+    assert method(view, 9, i32, ptr)(view, c.byref(size)) == 0
+    assert (size.right - size.left, size.bottom - size.top) == (1024, 736)
+    parent = user32.CreateWindowExW(0x00000008, 'STATIC', 'DLM GUI host fixture', 0x00CF0000,
+                                    0, 0, 1100, 800, None, None, None, None)
+    assert parent, 'Could not create Win32 parent HWND'
+    original_icon = user32.LoadIconW(None, ptr(32512))  # IDI_APPLICATION, shared handle
+    assert original_icon
+    for slot in (ICON_SMALL, ICON_BIG):
+        user32.SendMessageW(parent, WM_SETICON, slot, original_icon)
+        assert user32.SendMessageW(parent, WM_GETICON, slot, 0) == original_icon
+    assert method(view, 4, i32, ptr, c.c_char_p)(view, parent, b'HWND') == 0, f'IPlugView::attached failed: {ui_last_error()!r}'
+    for slot in (ICON_SMALL, ICON_BIG):
+        assert user32.SendMessageW(parent, WM_GETICON, slot, 0) == original_icon, 'Unrelated host icon changed'
+    child = user32.GetWindow(parent, 5)  # GW_CHILD
+    assert child, 'DLM GUI did not create child HWND'
+    for w, h in ((800,575),(1024,736)):
+        rect = Rect(0,0,w,h)
+        assert method(view, 10, i32, ptr)(view, c.byref(rect)) == 0
+    assert user32.GetParent(child) == parent
+    user32.ShowWindow(parent,5)
+    wait_painted(child,402)
+    if '--open-only' in sys.argv:
+        for x,tab in ((555,510),(665,618),(775,726),(917,834)):
+            click(child,x,29)
+            wait_painted(child,tab)
+        assert method(view,5,i32)(view) == 0
+        assert not user32.GetWindow(parent,5), 'Child was not destroyed on detach'
+        user32.ShowWindow(parent,0)
+        assert method(view,4,i32,ptr,c.c_char_p)(view,parent,b'HWND') == 0, f'Reopen failed: {ui_last_error()!r}'
+        child = user32.GetWindow(parent,5)
+        assert child
+        user32.ShowWindow(parent,5)
+        wait_painted(child,834)
+        assert method(view,5,i32)(view) == 0
+        print('PASS: Win32 VST3 GUI visible, five tabs rendered, clean detach/reopen')
+        sys.exit(0)
+    assert method(controller, 8, i32)(controller) == 54
+    info = ParamInfo()
+    assert method(controller, 9, i32, i32, ptr)(controller, 4, c.byref(info)) == 0
+    original = method(controller, 14, c.c_double, u32)(controller, info.id)
+    assert original <= 0.00001
+    # Crossfeed rotary control: drag upward without jumping on mouse-down.
+    x, y = 146, 364
+    coords = (y << 16) | x
+    user32.SendMessageW(child, 0x0201, 1, coords)  # WM_LBUTTONDOWN
+    assert method(controller, 14, c.c_double, u32)(controller, info.id) == original
+    coords = ((y - 90) << 16) | x
+    user32.SendMessageW(child, 0x0200, 1, coords)  # WM_MOUSEMOVE
+    user32.SendMessageW(child, 0x0202, 0, coords)  # WM_LBUTTONUP
+    updated = method(controller, 14, c.c_double, u32)(controller, info.id)
+    assert updated > 0.25, f'Mouse gesture did not update parameter: {updated}'
+    # Navigate the old page groups and then exercise Soundstage.
+    user32.SendMessageW(child, 0x0113, 0xD1A3, 0)  # repaint after the rotary gesture
+    assert_painted(child, 402)
+    assert_fader(child, controller, 12, 50, 314, 608, 402)
+    for x, tab in ((555, 510), (665, 618), (775, 726), (917, 834)):
+        click(child, x, 29)
+        assert_painted(child, tab)
+        if tab == 510:
+            assert_fader(child, controller, 20, 532, 731, 167, tab)
+            assert_fader(child, controller, 21, 773, 972, 167, tab)
+        if tab == 618:
+            assert_fader(child, controller, 43, 735, 951, 408, tab)
+            click(child, 850, 568)  # Analyze valves, isolated DSP calibration
+            assert_painted(child, tab)
+    # The factory preset starts with Soundstage enabled. Exercise enabling from off.
+    assert method(controller, 9, i32, i32, ptr)(controller, 48, c.byref(info)) == 0
+    assert method(controller, 15, i32, u32, c.c_double)(controller, info.id, 0.0) == 0
+    for x, y in ((954, 111), (900, 328)):
+        coords = (y << 16) | x
+        user32.SendMessageW(child, 0x0201, 1, coords)
+        user32.SendMessageW(child, 0x0202, 0, coords)
+    assert method(controller, 9, i32, i32, ptr)(controller, 48, c.byref(info)) == 0
+    assert method(controller, 14, c.c_double, u32)(controller, info.id) == 1.0
+    assert method(controller, 9, i32, i32, ptr)(controller, 50, c.byref(info)) == 0
+    assert method(controller, 14, c.c_double, u32)(controller, info.id) > 0.8
+    for index in range(49, 54):
+        assert_fader(child, controller, index, 615, 935, 224 + (index - 49) * 106, 834, 0xffd05b)
+    user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
+    assert_painted(child, 834)
+    assert method(view, 5, i32)(view) == 0
+    assert user32.SetWindowTextW(parent, 'VST Effect Configuration')
+    assert method(view, 4, i32, ptr, c.c_char_p)(view, parent, b'HWND') == 0, f'Editor reopen failed: {ui_last_error()!r}'
+    child = user32.GetWindow(parent, 5)
+    assert child, 'Editor reopen did not create HWND'
+    wait_painted(child,834)
+    pump()
+    for slot in (ICON_SMALL, ICON_BIG):
+        changed = user32.SendMessageW(parent, WM_GETICON, slot, 0)
+        assert changed and changed != original_icon, 'Effect dialog still has host icon'
+    assert method(view, 5, i32)(view) == 0
+    for slot in (ICON_SMALL, ICON_BIG):
+        assert user32.SendMessageW(parent, WM_GETICON, slot, 0) == original_icon, 'Host icon not restored'
+    print('PASS: VST3 editor attached to HWND, five tabs visibly painted, nine faders at min/mid/max with filled tracks and metal thumb markers, mouse interaction, release, scoped effect dialog icons')
+finally:
+    if view:
+        method(view, 2, u32)(view)
+    if parent:
+        user32.DestroyWindow(parent)
+    if controller:
+        method(controller, 4, i32)(controller)
+        method(controller, 2, u32)(controller)
+    method(factory, 2, u32)(factory)
+    assert lib.ExitDll() == 1, "ExitDll failed"

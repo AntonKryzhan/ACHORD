@@ -1,0 +1,72 @@
+<div align="center">
+
+# ACHORD
+
+**Стереофонический VST3-процессор, написанный на DLM**
+
+[Скачать](https://github.com/AntonKryzhan/ACHORD/releases) · [Язык DLM](https://github.com/AntonKryzhan/DLM) · [English](README.md)
+
+<img src="docs/screenshots/main.png" alt="ACHORD — основной экран с заводскими настройками Default" width="900">
+
+</div>
+
+ACHORD — независимый проект **Антона ([Anton Kryzhan](https://github.com/AntonKryzhan))** для музыкального воспроизведения, наушников и творческой обработки стереосигнала. Вдохновлён эстетикой аппаратной Hi-End-аудиотехники: металлические панели, объёмные ручки и светящиеся индикаторы. Не является официальным продуктом Chord Electronics или точной копией физического ЦАП.
+
+Плагин показывает возможности авторского [языка программирования DLM](https://github.com/AntonKryzhan/DLM). Звуковое ядро и весь интерфейс реализованы на DLM; тонкий адаптер на C отвечает за VST3 ABI, автоматизацию, загрузку состояния и интеграцию Win32. В исполняемом модуле нет зависимости от JUCE.
+
+## Возможности
+
+| Вкладка | Назначение |
+| --- | --- |
+| **MAIN** | Oversampling 2×–64×, FIR-реконструкция, окрашивание DAC, Pulse Array, фазовые режимы, crossfeed и одноламповый тракт. |
+| **3-BAND** | Независимые Low/Mid/High каскады, LR4-кроссоверы, шесть моделей ламп, SE/Push-Pull, Drive, Bias, Sag, Wet, Full Rate/Fast Tubes. |
+| **OUTPUT** | Уровень, автосогласование, lookahead peak limiter, пресеты и автономный анализ гармоник. |
+| **COLOR** | WTA Focus, Phase Motion, HF Tone, Pulse Color и выбор характера реконструкции. |
+| **SOUNDSTAGE** | Синтетическая бинауральная обработка, ширина, глубина, детализация, ранние отражения и защита центрального образа. |
+
+| 3-BAND | OUTPUT |
+| :---: | :---: |
+| <img src="docs/screenshots/3-band.png" width="460" alt="ACHORD 3-BAND"> | <img src="docs/screenshots/output.png" width="460" alt="ACHORD OUTPUT"> |
+| **COLOR** | **SOUNDSTAGE** |
+| <img src="docs/screenshots/color.png" width="460" alt="ACHORD COLOR"> | <img src="docs/screenshots/soundstage.png" width="460" alt="ACHORD SOUNDSTAGE"> |
+
+Скриншоты получены из реально скомпилированного редактора DLM с заводским пресетом Default.
+
+## Настройки по умолчанию
+
+Все 54 заводских параметра встроены в исходники из [`default.chordpreset`](presets/default.chordpreset): Oversampling 64×, Fast Tubes 16×, трёхполосные лампы (12AX7/12AX7/6L6), Soundstage включён (ширина 88,75%, глубина 70,3125%, центр 100%), DAC 10-cell Array 11th (Mismatch 25%), выход −7,6 dB, limiter −1 dB. Прежний [`rock.chordpreset`](presets/rock.chordpreset) доступен отдельно. Пресеты и сохранённые проекты предыдущей версии совместимы: идентификаторы VST3, ID параметров и формат `.chordpreset` сохранены. Старые состояния без части параметров сохраняют прежние значения отсутствующих полей.
+
+## Скачать и установить
+
+В [Releases](https://github.com/AntonKryzhan/ACHORD/releases) после успешной сборки доступны установщик `ACHORD-v0.1.0-windows-x86_64-Setup.exe`, универсальный ZIP и ZIP для x86-64-v3 (AVX2, FMA, BMI и остальные обязательные расширения v3). EXE — установщик, не аудиопроигрыватель. Для ручной установки скопируй **всю папку** `ACHORD.vst3` из ZIP в `C:\Program Files\Common Files\VST3\` и пересканируй плагины в хосте. DLM и GCC на компьютере слушателя не нужны. Удали прежний CHORD-like LIVE из путей сканирования, чтобы не было дублирующихся VST3 ID. Файлы установщика не подписаны цифровой подписью.
+
+## Архитектура
+
+Основной DSP — `src/live_core.dlm`; Soundstage — `src/chordlike/spatial.dlm`; редактор — `src/live_editor.dlm`; интеграция с хостом — `vst3/bridge.c`. Внутренние вычисления преимущественно F64, аудиообмен с VST3-хостом F32 stereo. Задержка 173 отсчёта. В горячем тракте используются новые SIMD-примитивы DLM, полифазная блочная фильтрация, стерео-Biquad и предварительно подготовленные таблицы. LTO/AVX2 применяются к DSP, оконный адаптер и редактор собираются консервативно.
+
+Fast Tubes — отдельный режим 16× для ламп при 32×/64× реконструкции. Full Rate сохраняет выбранную частоту ламп. Стабильность высоких режимов зависит от процессора и размера аудиобуфера; заводской пресет использует 64× с Fast Tubes 16×; если не хватает производительности, выберите 8× или 16×.
+
+## Сборка
+
+Требуется [DLM v0.153.0-rc.1](https://github.com/AntonKryzhan/DLM/releases/tag/v0.153.0-rc.1) или совместимый новый SDK, MinGW-w64 GCC x64 и Python 3 x64. Распакуй SDK в `DLM-OUT` рядом с ACHORD или укажи его путь. GCC не входит в официальный SDK.
+
+```powershell
+$env:DLM_SDK = 'C:\DLM\DLM-OUT'
+$env:CHORD_BUILD_CPU = 'x86-64-v3' # для универсальной сборки: auto
+$env:CHORD_TEST_GUI = '1'
+.\tools\build-monolithic-windows.cmd
+```
+
+Результат: `dist\vst3-windows-achord-avx2\ACHORD.vst3` (универсальный: `dist\vst3-windows-achord\ACHORD.vst3`). Сборщик открывает тестовое Win32-окно и проверяет все пять вкладок, а также внешние DLL-зависимости. Старые сборки не перезаписываются.
+
+Для создания установщика и обоих ZIP установи [Inno Setup 6.3+](https://jrsoftware.org/isinfo.php):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release-windows.ps1
+```
+
+Для уже собранных обоих вариантов добавь `-UseExistingBundles`. Результат в `release/`. Подробности архитектуры, тестов и Linux-разработки — в [README.md](README.md), фактические результаты проверок — в [docs/VALIDATION.md](docs/VALIDATION.md).
+
+## Автор
+
+Anton Kryzhan, автор ACHORD и языка DLM. [Репозиторий языка](https://github.com/AntonKryzhan/DLM). © 2026 Anton Kryzhan. Отдельная лицензия распространения исходного кода ACHORD пока не объявлена.

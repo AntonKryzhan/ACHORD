@@ -1,0 +1,17 @@
+/dist/
+/release/
+/.deps/
+/DLM-OUT/
+/.vs/
+/__pycache__/
+**/__pycache__/
+*.py[cod]
+*.o
+*.obj
+*.dll
+*.so
+*.exe
+*.vst3/
+*.zip
+*.log
+realtime-acceptance.json
