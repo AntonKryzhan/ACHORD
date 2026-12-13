@@ -10,6 +10,17 @@ int main(void){
     assert(!ferror(rock)&&feof(rock));factory[factory_n]=0;fclose(rock);
     assert(preset_read_xml(factory,loaded));
     for(int j=0;j<N;j++)assert(fabs(plain(j,values[j])-plain(j,loaded[j]))<1e-10);
+    assert(loaded[40]==.5&&P[40].steps==2);
+    const char *names[]={"Full rate","Fast tubes 8x","Fast tubes 16x"};
+    for(int k=0;k<3;k++){
+        uint16_t text[128],expected[128];double decoded=-1;
+        u16(expected,names[k]);
+        assert(param_to_text(NULL,id(40),k*.5,text)==OK&&!memcmp(text,expected,sizeof text));
+        assert(text_to_param(NULL,id(40),text,&decoded)==OK&&decoded==k*.5);
+        assert(param_plain(NULL,id(40),decoded)==k*.5);
+        char mode[128];snprintf(mode,sizeof mode,"<CHORDlikeDSP><PARAM id='tubeCpuMode' value='%s'/></CHORDlikeDSP>",k==0?"0":k==1?"0.5":"1");
+        assert(preset_read_xml(mode,loaded)&&loaded[40]==decoded);
+    }
     for(int j=0;j<N;j++)values[j]=P[j].steps?norm(j,P[j].hi):((j*17)%101)/100.0;
     FILE *f=tmpfile();assert(f);assert(preset_write_xml(f,values));assert(!fflush(f));rewind(f);
     char xml[16384];size_t n=fread(xml,1,sizeof xml-1,f);assert(!ferror(f));xml[n]=0;fclose(f);

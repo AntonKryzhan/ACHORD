@@ -77,7 +77,7 @@ static const Def P[N]={
  {"tubeHighType","High Valve","",0,6,4,6},{"tubeHighTopology","High Topology","",0,1,1,1},
  {"tubeHighDrive","High Drive","dB",0,36,10,0},{"tubeHighBias","High Bias","%",-100,100,-95.555555555,0},
  {"tubeHighSag","High Sag","%",0,100,100,0},{"tubeHighWet","High Wet","%",0,100,100,0},
- {"tubeCpuMode","Fast Tube CPU","",0,1,1,1},{"autoMatch","Auto Level Match","",0,1,1,1},
+ {"tubeCpuMode","Fast Tube CPU","",0,1,.5,2},{"autoMatch","Auto Level Match","",0,1,1,1},
  {"peakLimiter","True Peak Limiter","",0,1,1,1},{"peakCeiling","Peak Ceiling","dB",-12,-0.1,-1,0},
  {"wtaFocus","WTA Focus","%",0,100,100,0},{"phaseMotion","Phase Motion","%",0,100,5,0},
  {"hfTone","HF Tone","%",0,100,5,0},{"pulseColor","Pulse Color","%",0,100,100,0},
@@ -89,7 +89,12 @@ static const Def P[N]={
  {"spatialCenter","Soundstage Center Focus","%",0,100,50,0}
 };
 static double clamp(double x){return !isfinite(x)?0:(x<0?0:(x>1?1:x));}
-static double plain(int i,double x){double p=P[i].lo+clamp(x)*(P[i].hi-P[i].lo);return P[i].steps?floor(p+0.5):p;}
+static int choice_step(int i,double x){return (int)floor(clamp(x)*P[i].steps+0.5);}
+static double plain(int i,double x){
+    double span=P[i].hi-P[i].lo;
+    if(P[i].steps)return P[i].lo+choice_step(i,x)*(span/P[i].steps);
+    return P[i].lo+clamp(x)*span;
+}
 static double norm(int i,double x){return clamp((x-P[i].lo)/(P[i].hi-P[i].lo));}
 static uint32_t id(int i){const unsigned char*s=(const unsigned char*)P[i].name;uint32_t h=2166136261u;while(*s){h^=*s++;h*=16777619u;}return h;}
 static int index_of(uint32_t x){for(int i=0;i<N;i++)if(id(i)==x)return i;return -1;}
@@ -190,7 +195,11 @@ static void apply(Processor*p){
   int changed[N];for(int k=0;k<N;k++)changed[k]=p->applied[k]!=p->values[k];
   if(changed[2]||changed[8]||changed[11]||changed[12])live_request_mode(p->dsp,vu(p,2),vu(p,8),vu(p,11),pct(p,12));
   if(changed[10])live_fast_mode(p->dsp,vu(p,10)!=0);
-  if(changed[40])live_tube_cpu_mode(p->dsp,vu(p,40));
+  if(changed[40]){
+    /* Keep saved 0 = Full and 1 = Fast 16x. The midpoint selects native mode 2. */
+    int step=choice_step(40,p->values[40]);
+    live_tube_cpu_mode(p->dsp,step==1?2u:step==2?1u:0u);
+  }
   int t=0;for(int k=13;k<=18;k++)t|=changed[k];
   if(t)live_tube_config(p->dsp,vu(p,13),vu(p,14),vf(p,15),pct(p,16),pct(p,17),pct(p,18));
   if(changed[19])live_tube_routing(p->dsp,vu(p,19));
@@ -268,11 +277,11 @@ static R CALL param_info(void*i,int32_t index,ParamInfo*p){(void)i;if(!p||index<
    memset(p,0,sizeof *p);p->id=id(index);u16(p->title,P[index].label);u16(p->shortTitle,P[index].label);
    u16(p->units,P[index].unit);p->steps=P[index].steps;p->normalDefault=norm(index,P[index].def);p->flags=1;return OK;}
 static R CALL param_to_text(void*i,uint32_t x,double v,uint16_t*out){(void)i;int j=index_of(x);if(j<0||!out)return E_ARG;
-  const char *const *items=choice_items(j);if(items){u16(out,items[(int)plain(j,v)]);return OK;}
+  const char *const *items=choice_items(j);if(items){u16(out,items[choice_step(j,v)]);return OK;}
   if(j==41||j==42||j==SPATIAL_ENABLED){u16(out,plain(j,v)>=0.5?"On":"Off");return OK;}
   char s[70];snprintf(s,sizeof s,P[j].steps?"%.0f":"%.3f",plain(j,v));u16(out,s);return OK;}
 static R CALL text_to_param(void*i,uint32_t x,uint16_t*text,double*out){(void)i;int j=index_of(x);if(j<0||!text||!out)return E_ARG;char s[128];int k=0;for(;k<127&&text[k]&&text[k]<128;k++)s[k]=(char)text[k];s[k]=0;
-    const char *const *items=choice_items(j);if(items)for(int a=0;items[a];a++)if(!strcmp(s,items[a])){*out=norm(j,a);return OK;}
+    const char *const *items=choice_items(j);if(items)for(int a=0;items[a];a++)if(!strcmp(s,items[a])){*out=(double)a/P[j].steps;return OK;}
     if(j==41||j==42||j==SPATIAL_ENABLED){if(!strcmp(s,"On")){*out=1;return OK;}if(!strcmp(s,"Off")){*out=0;return OK;}}
     double p;if(!preset_number(s,&p))return FAIL;*out=norm(j,p);return OK;}
 static double CALL param_plain(void*i,uint32_t x,double val){(void)i;int j=index_of(x);return j<0?0:plain(j,val);}
@@ -533,14 +542,14 @@ static void view_toggle(View*v,int index){view_edit(v,index,v->controller->value
 static void view_popup(View*v,int index,int x,int y){
     const char *const *items=choice_items(index);if(!items)return;
     HMENU menu=CreatePopupMenu();if(!menu)return;
-    const int current=(int)plain(index,v->controller->values[index]);
+    const int current=choice_step(index,v->controller->values[index]);
     for(int j=0;items[j];j++)if(!AppendMenuA(menu,MF_STRING|(j==current?MF_CHECKED:0),(UINT_PTR)(j+1),items[j])){DestroyMenu(menu);return;}
     POINT point={x,y};ClientToScreen(v->hwnd,&point);
     /* TrackPopupMenu can dispatch host messages. Keep this view alive. */
     view_add(v);HWND owner=v->hwnd;
     UINT command=TrackPopupMenuEx(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_LEFTALIGN|TPM_TOPALIGN,point.x,point.y,owner,NULL);
     DestroyMenu(menu);
-    if(command>0&&command<=(UINT)P[index].steps+1&&v->hwnd==owner&&v->editor)view_edit(v,index,norm(index,command-1));
+    if(command>0&&command<=(UINT)P[index].steps+1&&v->hwnd==owner&&v->editor)view_edit(v,index,(double)(command-1)/P[index].steps);
     view_release(v);
 }
 static int preset_file_read(const wchar_t *path,double *values){

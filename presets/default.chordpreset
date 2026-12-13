@@ -40,7 +40,7 @@
   <PARAM id="tubeHighBias" value="-95.555555555"/>
   <PARAM id="tubeHighSag" value="100.000000000"/>
   <PARAM id="tubeHighWet" value="100.000000000"/>
-  <PARAM id="tubeCpuMode" value="1.000000000"/>
+  <PARAM id="tubeCpuMode" value="0.500000000"/>
   <PARAM id="autoMatch" value="1.000000000"/>
   <PARAM id="peakLimiter" value="1.000000000"/>
   <PARAM id="peakCeiling" value="-1.000000000"/>

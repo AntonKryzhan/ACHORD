@@ -63,6 +63,7 @@ void live_destroy(void * v_h);
 void live_reset(void * v_h);
 uint32_t live_process(void * v_h,float * v_left,float * v_right,size_t v_frames,float v_crossfeed,float v_mix,float v_gainDb,uint32_t v_filterMode);
 uint32_t live_process_ex(void * v_h,float * v_left,float * v_right,size_t v_frames,float v_crossfeed,float v_mix,float v_gainDb,uint32_t v_filterMode,uint32_t v_phaseMode,float v_focus,float v_phase,float v_tone);
+/* 0 = full rate, 1 = 16x cap, 2 = 8x cap. Live 8x changes fade the valve contribution. */
 uint32_t live_tube_cpu_mode(void * v_h,uint32_t v_mode);
 uint32_t live_fast_mode(void * v_h,bool v_enabled);
 uint32_t live_request_mode(void * v_h,uint32_t v_depth,uint32_t v_pulseMode,uint32_t v_dacMode,float v_mismatch);
@@ -347,6 +348,8 @@ size_t dlm_native_offset_Engine_foldedDepth(void);
 size_t dlm_native_offset_Engine_previousFoldedDepth(void);
 size_t dlm_native_offset_Engine_foldedFade(void);
 size_t dlm_native_offset_Engine_tubeCpuMode(void);
+size_t dlm_native_offset_Engine_pendingTubeMode(void);
+size_t dlm_native_offset_Engine_tubeFade(void);
 #ifdef __cplusplus
 }
 #endif

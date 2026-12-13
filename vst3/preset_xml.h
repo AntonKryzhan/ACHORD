@@ -77,7 +77,8 @@ static int preset_read_xml(const char *p,double *out){
             seen[j]=1;++count;
             if(value<P[j].lo)value=P[j].lo;
             if(value>P[j].hi)value=P[j].hi;
-            tmp[j]=norm(j,P[j].steps?floor(value+0.5):value);
+            tmp[j]=norm(j,value);
+            if(P[j].steps)tmp[j]=(double)choice_step(j,tmp[j])/P[j].steps;
             break;
         }
     }

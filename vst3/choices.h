@@ -12,7 +12,7 @@ static const char *const *choice_items(int index) {
     static const char *const items13[]={"Off","12AX7 / ECC83","12AU7 / ECC82","6DJ8 / ECC88","6L6","6550","KT88",NULL};
     static const char *const items14[]={"Single-Ended","Balanced Push-Pull",NULL};
     static const char *const items19[]={"Single Valve","Independent 3-band",NULL};
-    static const char *const items40[]={"Full rate","Fast tubes 16x",NULL};
+    static const char *const items40[]={"Full rate","Fast tubes 8x","Fast tubes 16x",NULL};
     switch(index){
         case 0: return items0;
         case 1: return items1;

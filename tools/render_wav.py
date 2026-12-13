@@ -174,7 +174,8 @@ def cli():
     parser.add_argument('--limiter', action='store_true', help='Enable output true-peak lookahead limiter')
     parser.add_argument('--ceiling-db', type=float, default=-1.0)
     parser.add_argument('--fast', action='store_true', help='Use original folded FIR route when nonlinear effects are off')
-    parser.add_argument('--fast-tubes', type=int, choices=[0, 1], default=0)
+    parser.add_argument('--fast-tubes', type=int, choices=[0, 1, 2], default=0,
+                        help='0 = Full rate, 1 = Fast tubes 16x, 2 = Fast tubes 8x')
     parser.add_argument('--tube-type', type=int, choices=range(7), default=0)
     parser.add_argument('--tube-topology', type=int, choices=[0, 1], default=0)
     parser.add_argument('--tube-drive-db', type=float, default=12.0)

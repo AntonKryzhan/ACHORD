@@ -7,7 +7,7 @@
 [![Language](https://img.shields.io/badge/Language-DLM-168dba?style=flat-square)](https://github.com/AntonKryzhan/DLM)
 ![Format](https://img.shields.io/badge/Format-VST3%20x64-444d56?style=flat-square)
 ![DSP](https://img.shields.io/badge/DSP-2%C3%97--64%C3%97%20oversampling-168dba?style=flat-square)
-![Version](https://img.shields.io/badge/Version-0.1.6-444d56?style=flat-square)
+![Version](https://img.shields.io/badge/Version-0.1.7-444d56?style=flat-square)
 
 [Downloads](https://github.com/AntonKryzhan/ACHORD/releases) · [DLM compiler](https://github.com/AntonKryzhan/DLM) · [Build from source](#build-on-windows) · [Русский](README-RU.md)
 
@@ -51,7 +51,7 @@ A new plugin instance starts with the author's [Default preset](presets/default.
 
 | Setting | Factory value |
 | --- | --- |
-| Oversampling / valves | 64× / Fast Tubes 16× |
+| Oversampling / valves | 64× / Fast Tubes 8× |
 | Reconstruction | Hybrid / Warm |
 | DAC | 10-cell Array 11th, 25% element mismatch |
 | Low / Mid / High valve | 12AX7 SE / 12AX7 Push-Pull / 6L6 Push-Pull |
@@ -71,10 +71,10 @@ Open [GitHub Releases](https://github.com/AntonKryzhan/ACHORD/releases) and sele
 
 | Release asset | Use |
 | --- | --- |
-| `ACHORD-v0.1.6-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
-| `ACHORD-v0.1.6-windows-x86_64.zip` | Universal portable VST3 bundle. |
-| `ACHORD-v0.1.6-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
-| `SHA256SUMS-v0.1.6.txt` | SHA-256 integrity verification of the three assets. |
+| `ACHORD-v0.1.7-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
+| `ACHORD-v0.1.7-windows-x86_64.zip` | Universal portable VST3 bundle. |
+| `ACHORD-v0.1.7-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
+| `SHA256SUMS-v0.1.7.txt` | SHA-256 integrity verification of the three assets. |
 
 The `.exe` is an **installer**, not a standalone player. It installs the universal plugin into `C:\Program Files\Common Files\VST3\ACHORD.vst3`. For a portable ZIP, extract the complete `ACHORD.vst3` folder into your host's VST3 directory, retaining its structure:
 
@@ -116,7 +116,7 @@ The editor retains a DLM static display list and uses a window-owned raster cach
 
 The reconstruction hot path uses DLM's `dsp_polyphase_block_f64`, `dsp_fir_phase_f64` and stereo `dsp_biquad_bank_f64`. Up to eight source frames are processed in an internal block (up to 512 oversampled samples per channel at 64×). DSP objects use the optimized LTO/CPU build; the Win32 adapter and DLM editor use a separate conservative build profile. Parameter transitions preserve the established stateful path. Real-time safety is checked with native allocation and partition tests; it is not a formal deadline guarantee.
 
-Full Rate preserves the selected oversampling rate in the valve stages. Fast Tubes is the separate optional 16× valve mode when 32×/64× is selected; it is never silently selected in place of Full Rate. At 48 kHz with 256 host frames the audio deadline is 5.333 ms. Actual 32×/64× headroom depends on CPU, sample rate, host buffering and active settings; the factory 64× uses Fast Tubes (16× valve processing) to reduce CPU load. On slower CPUs, reduce oversampling to 8× or 16× if needed.
+Select **3-BAND → Tube CPU Mode → Fast tubes 8x** to reduce CPU use in existing projects. The factory preset runs the valves and crossovers at 8× and completes reconstruction and DAC processing at 64×. Fast tubes 16x remains available for earlier projects. Both Fast modes cap the valve rate at the lower of the chosen cap and the MAIN oversampling factor. Full rate follows MAIN. At 48 kHz with 256 host frames the audio deadline is 5.333 ms. Actual headroom depends on CPU, sample rate, host buffering and active settings.
 
 ## Build on Windows
 

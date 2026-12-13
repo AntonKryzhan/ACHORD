@@ -578,8 +578,9 @@ native {
             return "Independent 3-band";
         }
         if index==40 {
-            let n: USize=cast<USize>(floor(value*1.0+0.5));
+            let n: USize=cast<USize>(floor(value*2.0+0.5));
             if n==0 { return "Full rate"; }
+            if n==1 { return "Fast tubes 8x"; }
             return "Fast tubes 16x";
         }
         if index==22 {

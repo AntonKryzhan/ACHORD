@@ -47,6 +47,62 @@ def check_decay(lib):
         assert lib.dlm_native_live_allocations() == 0
 
 
+def check_fast8(lib):
+    # Compare the upper FIR stages with the original impulse response while
+    # the bands are dry. A one-sample centering error also changes the peak.
+    def impulse(depth, mode):
+        h = lib.live_create_ex(48000., depth, 0, 0, .25)
+        assert h
+        try:
+            assert lib.live_tube_cpu_mode(h, mode) == 1
+            assert lib.live_tube_routing(h, 1) == 1
+            lib.live_reset(h)
+            n = 3072
+            left, right = (F * n)(), (F * n)()
+            left[2048], right[2048] = 1., -.5
+            assert lib.live_process_full(h, left, right, n, 0., 1., 0., 0, 0, 0., 0., 0., 0., 0.) == 1
+            assert max(range(n), key=lambda k: abs(left[k])) == 2048 + lib.live_latency()
+            return list(left) + list(right)
+        finally:
+            lib.live_destroy(h)
+
+    for depth in (2, 3, 4, 5):
+        original, fast = impulse(depth, 0), impulse(depth, 2)
+        assert max(abs(a - b) for a, b in zip(original, fast)) < 3e-6
+        if depth == 2:
+            assert original == fast
+    assert lib.live_latency_final() == 173
+
+    # A running Fast 8x -> Full switch must not replay old LR4 state at
+    # eight times the rate. Reverse requests exactly at the fade boundary.
+    h = lib.live_create_ex(48000., 5, 0, 0, .25)
+    assert h
+    try:
+        assert lib.live_tube_cpu_mode(h, 2) == 1
+        assert lib.live_tube_routing(h, 1) == 1
+        for b, (typ, wet) in enumerate(((1, .58), (1, .377), (4, 1.))):
+            assert lib.live_band_config(h, b, typ, int(b != 0), 11., -.5, 1., wet) == 1
+        assert lib.live_band_frequency(h, 408., 6467.) == 1
+        lib.live_reset(h)
+        before = lib.dlm_native_allocations()
+        at, signal = 0, []
+        for mode, n in ((2, 8411), (0, 8411), (2, 128), (1, 257), (2, 17), (1, 7), (2, 2048)):
+            assert lib.live_tube_cpu_mode(h, mode) == 1
+            left = (F * n)(*(.32 * math.sin(i * math.pi / 20) for i in range(at, at + n)))
+            right = (F * n)(*(.32 * math.sin(i * math.pi / 20 + .3) for i in range(at, at + n)))
+            assert lib.live_process_full(h, left, right, n, 0., 1., 0., 0, 0, 0., 0., 0., 0., 0.) == 1
+            signal.extend(left)
+            at += n
+        assert lib.dlm_native_allocations() == before
+        assert all(map(math.isfinite, signal))
+        assert .28 < max(map(abs, signal[8000:])) < .36
+        assert max(abs(a - b) for a, b in zip(signal[8000:], signal[8001:])) < .065
+    finally:
+        lib.live_destroy(h)
+        assert lib.dlm_native_live_allocations() == 0
+    print('PASS Fast 8x impulse, latency and live valve rate changes')
+
+
 def test(lib, decay=False):
     for name, args in (
         ('live_tube_cpu_mode', [P, U]),
@@ -90,7 +146,7 @@ def test(lib, decay=False):
                     assert lib.live_request_mode(h, 3 if depth == 5 else 5, 1, 2, .3) == 1
                 out.append(render(lib, h, n, split))
                 assert lib.live_tube_routing(h, 1-route) == 1
-                assert lib.live_tube_cpu_mode(h, 1-fast) == 1
+                assert lib.live_tube_cpu_mode(h, int(not fast)) == 1
                 out.append(render(lib, h, n, split))
             return out
         finally:
@@ -100,13 +156,16 @@ def test(lib, decay=False):
     for case in ((3, 0, 0, 0, 0, False), (4, 1, 0, 1, 0, False),
                  (5, 2, 0, 1, 0, True), (5, 3, 0, 1, 0, True),
                  (5, 3, 2, 1, 1, True, True), (4, 3, 2, 1, 0, True, True),
-                 (5, 0, 1, 1, 1, True), (5, 0, 2, 0, 0, True)):
+                 (5, 0, 1, 1, 1, True), (5, 0, 2, 0, 0, True),
+                 (5, 3, 2, 1, 2, True, True), (4, 2, 0, 1, 2, True),
+                 (3, 0, 1, 1, 2, True), (5, 1, 0, 0, 2, True)):
         expected = scenario(*case, split=1)
         for split in (7, 8, 17, 257):
             actual = scenario(*case, split=split)
             assert expected == actual, (case, split)
         print('PASS exact block partition, allocation and state parity:', case, flush=True)
 
+    check_fast8(lib)
     if decay:
         check_decay(lib)
 

@@ -120,7 +120,7 @@ def parameters(scenario, factor, tube_rate="full"):
         p[j:j + 6] = [valve / 6, topology, drive / 36, (bias + 1) / 2, sag, wet]
     if scenario in ('threeband', 'full'):
         p[19] = 1.
-        p[40] = float(tube_rate == "fast")
+        p[40] = .5 if tube_rate == "fast8" else float(tube_rate == "fast")
     if scenario == 'full':
         p[5], p[8], p[11], p[42], p[43], p[47] = .25, 1., 1., 1., 11. / 11.9, .25
         p[48:54] = [1., .85, .8, .75, .65, .8]
@@ -340,8 +340,8 @@ def main():
     parser.add_argument('--warmup', type=int, default=32)
     parser.add_argument('--depths', type=int, nargs='+', choices=(2, 4, 8, 16, 32, 64), default=[8, 16, 32, 64])
     parser.add_argument('--scenario', nargs='+', choices=SCENARIOS, default=list(SCENARIOS))
-    parser.add_argument('--tube-rate', choices=('full', 'fast'), default='full',
-                        help='full: tubes at selected oversampling; fast: existing 16x tube cap at 32x/64x')
+    parser.add_argument('--tube-rate', choices=('full', 'fast', 'fast8'), default='full',
+                        help='full uses the selected factor, fast caps tubes at 16x, fast8 caps them at 8x')
     parser.add_argument('--max-load', type=float, default=.8, help='maximum P95 fraction of block deadline')
     parser.add_argument('--peak-tolerance', type=float, default=2e-5)
     parser.add_argument('--rms-tolerance', type=float, default=2e-6)

@@ -46,7 +46,7 @@ def run(h,n):
     assert all(map(math.isfinite,left)) and all(map(math.isfinite,right))
 
 def check_rate(h,sr,depth,fast):
-    actual=sr*(2<<min(depth,3) if fast else 2<<depth)
+    actual=sr*(2<<min(depth,(5,3,2)[fast]))
     bounded=min(6144000,max(16000,actual))
     bands=h+offset('Engine','threeBand')
     tube=h+offset('Engine','tube')
@@ -64,6 +64,9 @@ def check_rate(h,sr,depth,fast):
 for sr in (8000,44100,48000,96000,192000):
     h=create(sr,4,0,0,.25);assert h
     try:
+        assert cpu(h,2)==1
+        assert cpu(h,3)==0
+        check_rate(h,sr,4,2)
         assert cpu(h,0)==1
         assert routing(h,1)==1
         for i in range(3):assert band(h,i,i+4,0,12,.25,.5,.75)==1
@@ -80,7 +83,13 @@ for sr in (8000,44100,48000,96000,192000):
         assert get(h,'Engine','pulseMode',S)==1
         assert get(h,'Engine','dacMode',S)==2
         run(h,128);assert not get(h,'Engine','transitioning',B)
-        assert cpu(h,1)==1;check_rate(h,sr,5,True)
+        assert cpu(h,2)==1
+        run(h,127);check_rate(h,sr,5,False)
+        run(h,1);check_rate(h,sr,5,2)
+        run(h,128)
+        assert cpu(h,1)==1
+        run(h,128);check_rate(h,sr,5,True)
+        run(h,128)
         assert request(h,4,0,0,.25)==1
         run(h,32)
         assert request(h,1,0,0,.25)==1
