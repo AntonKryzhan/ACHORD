@@ -1,10 +1,10 @@
-# ACHORD v0.1.3 — Stereo VU meters
+# ACHORD v0.1.4 — Soundstage
 
-- MAIN → TONE now has a pair of illuminated meters between DAC Character and Output Gain. Each needle follows its own output channel after gain and limiting.
-- The black dial faces have yellow-green scales with amber markings above 0 VU. The meters show RMS level with 0 VU at −14 dBFS RMS and a +6 VU upper stop.
-- The needles rise and settle smoothly, including when playback stops. Only moving parts are redrawn during metering.
-- The Windows build feeds stereo audio through the VST3 processor and checks needle motion and return to rest in the editor.
-
-The audio engine, 54 parameters, VST3 class IDs, presets and 173-sample latency are unchanged.
+- Width now moves from a narrow image to a wide stage. The processor adapts to channel balance and existing stereo separation. Mono sources can also acquire spatial cues.
+- Depth blends early reflections with a seven-stage feed-forward diffuser. Center Focus keeps stable sounds anchored while the surrounding field responds to the music.
+- Detail tracks short attacks, quiet upper partials, decays and longer phrases. The processor works with the recorded signal. It cannot recover missing source information or reproduce a listener’s individual HRTF.
+- Load [Soundstage Wide](https://raw.githubusercontent.com/AntonKryzhan/ACHORD/v0.1.4/presets/soundstage-wide.chordpreset) via OUTPUT for a stronger effect. It uses factory settings outside Soundstage. Turn Soundstage off or set Amount to zero for a direct comparison.
+- Crossfeed and crossover filters now clear inaudible residuals to avoid CPU spikes when playback falls silent at high oversampling ratios.
+- Existing projects retain their settings. Enabled Soundstage processing now sounds different. Factory defaults, the editor, 54 automation parameters, VST3 IDs, preset formats and 173-sample latency are unchanged.
 
 Close the host before upgrading and rescan VST3 plugins. The universal installer and portable ZIP work without a separate DLM installation. The AVX2 ZIP requires an x86-64-v3 CPU. The Windows binaries are unsigned.

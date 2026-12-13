@@ -97,5 +97,78 @@ side=[(a-b)*.5 for a,b in zip(l,r)]
 assert max(map(abs,side[peak+int(.0032*sr):peak+int(.04*sr)]))>.001
 assert max(map(abs,side[peak+int(.06*sr):]))<1e-5
 print('PASS impulse: direct latency 173 samples, bounded early reflections, tail below 1e-5 at 60 ms')
+
+# Vary one slider at a time on the same centre, lateral notes and quiet decays.
+# Compare normalized signals so extra gain alone cannot pass.
+def relative_change(a,b):
+    x=a[0][pre:]+a[1][pre:]
+    y=b[0][pre:]+b[1][pre:]
+    ax=rms(x);by=rms(y)
+    return rms([v/ax-w/by for v,w in zip(x,y)])
+
+def side_level(x,start,end=None):
+    return rms([.5*(l-r) for l,r in zip(x[0][start:end],x[1][start:end])])
+
+factory=[True,1,.8875,.703125,.503125,1]
+def ends(x,y,index):
+    args=factory.copy()
+    args[index]=0
+    low=render(sr,x,y,args)
+    args[index]=1
+    return low,render(sr,x,y,args)
+
+music_l=[0.0]*pre;music_r=[0.0]*pre
+for i in range(n):
+    t=i/sr
+    env=math.exp(-23*(t%.12))
+    lead=.115*math.sin(2*math.pi*371*t)+.052*math.sin(2*math.pi*751*t)
+    key=env*(.038*math.sin(2*math.pi*1913*t)+.018*math.sin(2*math.pi*6149*t))
+    bed=.032*math.cos(2*math.pi*557*t)
+    music_l.append(lead+bed+.22*key)
+    music_r.append(lead+.08*bed+key)
+for index,name in enumerate(('Amount','Width','Depth','Detail','Focus'),1):
+    a,b=ends(music_l,music_r,index)
+    change=relative_change(a,b)
+    assert change>(.035 if index==4 else .10),(name,change)
+    if index==2:assert side_level(b,pre)>3*side_level(a,pre)
+    print(f'PASS {name}: normalized difference {20*math.log10(change):.2f} dB')
+
+a,b=ends(music_l,music_l,2)
+assert relative_change(a,b)>.035 and side_level(b,pre)>2*side_level(a,pre)
+a,b=ends(music_l,music_l,3)
+assert relative_change(a,b)>.07
+
+# Project the decaying upper partial onto its recorded frequency in the side
+# signal. The stronger lower note is shared by both channels. No room taps.
+left=[0.0]*pre;right=[0.0]*pre
+for i in range(n):
+    t=i/sr
+    direct=.12*math.sin(2*math.pi*630*t)
+    breath=.016*math.exp(-10*t)*math.sin(2*math.pi*5370*t)
+    left.append(direct+.1*breath)
+    right.append(direct+breath)
+a=render(sr,left,right,(True,1,.5,0,0,1))
+b=render(sr,left,right,(True,1,.5,0,1,1))
+def overtone(x):
+    start=pre+173+sr//5
+    stop=start+sr//5
+    signal=[.5*(l-r) for l,r in zip(x[0][start:stop],x[1][start:stop])]
+    w=2*math.pi*5370/sr
+    return math.hypot(sum(v*math.sin(i*w) for i,v in enumerate(signal)),
+                      sum(v*math.cos(i*w) for i,v in enumerate(signal)))
+lift=20*math.log10(overtone(b)/overtone(a))
+assert 2.5<lift<8,lift
+print(f'PASS Detail: recorded side partial at 5370 Hz, 200–400 ms, {lift:+.2f} dB')
+
+impulse=[0.0]*(pre+n)
+impulse[pre]=.42
+a=render(sr,impulse,impulse,(True,1,1,0,0,0))
+b=render(sr,impulse,impulse,(True,1,1,1,0,0))
+start=pre+173
+u=start+int(.034*sr);v=start+int(.050*sr)
+assert side_level(a,u,v)<1e-6 and side_level(b,u,v)>.0005
+assert max(abs(x) for channel in b for x in channel[start+int(.060*sr):])<1e-5
+assert b==render(sr,impulse,impulse,(True,1,1,1,0,0),(1,23,149,257))
+print('PASS: mono imaging and diffuse returns within the advertised tail')
 assert fn('dlm_native_live_allocations',[],C.c_uint64)()==0
 print('PASS Soundstage library: no live allocations after cleanup')

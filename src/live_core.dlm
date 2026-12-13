@@ -879,6 +879,10 @@ native {
         for i in 0..2 {
             let f: USize=first+i;
             for ch in 0..2 {
+                // Squaring a decaying crossover tail in the next stage can underflow long before the filter itself.
+                if abs(state[i*4+ch])<1.0e-140 && abs(state[i*4+ch+2])<1.0e-140 {
+                    state[i*4+ch]=0.0;state[i*4+ch+2]=0.0;
+                }
                 t.channels[ch].filters[f].z1=state[i*4+ch];
                 t.channels[ch].filters[f].z2=state[i*4+ch+2];
             }
@@ -941,6 +945,9 @@ native {
         let y: F64 = b.b0 * x + b.z1;
         b.z1 = b.b1 * x - b.a1 * y + b.z2;
         b.z2 = b.b2 * x - b.a2 * y;
+        if abs(b.z1)<1.0e-140 && abs(b.z2)<1.0e-140 {
+            b.z1=0.0;b.z2=0.0;
+        }
         return y;
     }
     fn allpass_create() -> Allpass { return Allpass(0.0,0.0); }
@@ -1375,6 +1382,9 @@ native {
                 (*e).pulseColorCurrent=(*e).pulseColorCurrent+(pulseTarget-(*e).pulseColorCurrent)*(*e).controlAlpha;
                 (*e).crossLowL = (*e).crossLowL + (*e).crossAlpha * (l - (*e).crossLowL);
                 (*e).crossLowR = (*e).crossLowR + (*e).crossAlpha * (r - (*e).crossLowR);
+                // Keep the crossfeed tail out of subnormal arithmetic in the oversampled path.
+                if abs((*e).crossLowL)<1.0e-150 { (*e).crossLowL=0.0; }
+                if abs((*e).crossLowR)<1.0e-150 { (*e).crossLowR=0.0; }
                 let read: USize = ((*e).crossIndex + 64 - (*e).crossSamples) % 64;
                 let a: F64 = (*e).delayL[read];
                 let b: F64 = (*e).delayR[read];

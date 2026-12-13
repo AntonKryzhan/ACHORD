@@ -286,6 +286,85 @@ def check_drag_latency(child, controller, index, x, y, tab, right=None):
     user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
 
 
+def check_soundstage_edits(child, component, audio, setup, data):
+    import math
+    from accept_vst3_realtime import load_state
+
+    # Forward the editor's actual performEdit ID and normalized value through
+    # a one-point IParameterChanges queue, just as a VST3 host would.
+    ids, values, events = [], [], []
+    for index in range(54):
+        info = ParamInfo()
+        assert method(controller, 9, i32, i32, ptr)(controller, index, c.byref(info)) == 0
+        ids.append(info.id)
+        values.append(method(controller, 14, c.c_double, u32)(controller, info.id))
+
+    ref = c.WINFUNCTYPE(u32, ptr)(lambda _: 1)
+    gesture = c.WINFUNCTYPE(i32, ptr, u32)(lambda _, key: 0)
+    @c.WINFUNCTYPE(i32, ptr, u32, c.c_double)
+    def edit(_, key, value):
+        events.append((key, value))
+        return 0
+    @c.WINFUNCTYPE(i32, ptr, i32, c.POINTER(i32), c.POINTER(c.c_double))
+    def point(_, index, offset, value):
+        offset[0], value[0] = 0, events[-1][1]
+        return 0
+    def interface(*slots):
+        table = (ptr*len(slots))(*(c.cast(fn, ptr) for fn in slots))
+        return (ptr*1)(c.cast(table, ptr))
+    handler = interface(None, ref, ref, gesture, edit, gesture)
+    count = c.WINFUNCTYPE(i32, ptr)(lambda _: 1)
+    identifier = c.WINFUNCTYPE(u32, ptr)(lambda _: events[-1][0])
+    queue = interface(None, ref, ref, identifier, count, point)
+    get_queue = c.WINFUNCTYPE(ptr, ptr, i32)(lambda _, index: c.addressof(queue))
+    changes = interface(None, ref, ref, count, get_queue)
+    active = method(component, 11, i32, c.c_uint8)
+    processing = method(audio, 8, i32, c.c_uint8)
+    process = method(audio, 9, i32, ptr)
+    for i in range(data.frames):
+        t = 2*math.pi*i/data.frames
+        center = .13*math.sin(9*t) + .061*math.sin(37*t)
+        side = .046*math.sin(17*t) + .025*math.cos(119*t)*(.5+.5*math.cos(t))
+        data.input[0].buffers[0][i], data.input[0].buffers[1][i] = center+side, center-side
+
+    def render():
+        assert active(component, 0) == 0
+        load_state(component, values)
+        assert method(audio, 7, i32, ptr)(audio, c.byref(setup)) == 0
+        assert active(component, 1) == 0 and processing(audio, 1) == 0
+        data.paramIn = c.cast(changes, ptr)
+        for _ in range(7):
+            assert process(audio, c.byref(data)) == 0
+            data.paramIn = None
+        assert processing(audio, 0) == 0
+        samples = [v for k in range(2) for v in data.output[0].buffers[k][:data.frames]]
+        length = math.sqrt(sum(x*x for x in samples))
+        assert math.isfinite(length) and length > .01
+        return [v/length for v in samples]
+
+    attach = method(controller, 16, i32, ptr)
+    assert attach(controller, handler) == 0
+    try:
+        click(child, 917, 29)
+        wait_painted(child, 834)
+        for k, label in enumerate(('Amount', 'Width', 'Depth', 'Detail', 'Center Focus')):
+            index = 49+k
+            pair = []
+            for value in (0, 1):
+                events.clear()
+                click(child, 615+320*value, 224+106*k)
+                assert events and events[-1] == (ids[index], value), (label, events)
+                pair.append(render())
+            delta = math.sqrt(sum((a-b)**2 for a,b in zip(*pair)))
+            assert delta > .012, (label, 'no effective change after level matching', delta)
+            print(f'PASS: Soundstage {label} GUI to audio, normalized difference {20*math.log10(delta):.1f} dB', flush=True)
+            assert method(controller, 15, i32, u32, c.c_double)(controller, ids[index], values[index]) == 0
+    finally:
+        assert attach(controller, None) == 0
+        click(child, 449, 29)
+        wait_painted(child, 402)
+
+
 def check_output_meters(child):
     import math
     class Setup(c.Structure):
@@ -346,6 +425,7 @@ def check_output_meters(child):
             assert time.monotonic() < deadline, 'VU needles did not return to rest'
             time.sleep(.016)
         print('PASS: VST3 output moves both VU needles and restores the idle display on stop', flush=True)
+        check_soundstage_edits(child, component, audio, setup, data)
     finally:
         assert method(component, 11, i32, c.c_uint8)(component, 0) == 0
         assert method(sink, 4, i32, ptr)(sink, source) == 0

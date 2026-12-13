@@ -7,7 +7,7 @@
 [![Language](https://img.shields.io/badge/Language-DLM-168dba?style=flat-square)](https://github.com/AntonKryzhan/DLM)
 ![Format](https://img.shields.io/badge/Format-VST3%20x64-444d56?style=flat-square)
 ![DSP](https://img.shields.io/badge/DSP-2%C3%97--64%C3%97%20oversampling-168dba?style=flat-square)
-![Version](https://img.shields.io/badge/Version-0.1.3-444d56?style=flat-square)
+![Version](https://img.shields.io/badge/Version-0.1.4-444d56?style=flat-square)
 
 [Downloads](https://github.com/AntonKryzhan/ACHORD/releases) · [DLM compiler](https://github.com/AntonKryzhan/DLM) · [Build from source](#build-on-windows) · [Русский](README-RU.md)
 
@@ -40,7 +40,7 @@ ACHORD is a software effect, not a physical DAC, circuit-level hardware emulator
 | **Reconstruction** | 2×, 4×, 8×, 16×, 32× and 64× oversampling; polyphase FIR; linear/minimum/hybrid phase voicing; adaptive folded linear path where applicable. |
 | **DAC voicing** | Pulse Array models, multibit/R-2R and sigma-delta-inspired modes, element mismatch, dithering and 5th/11th-order noise shaping. |
 | **Valve modeling** | Six Koren-derived valve models: 12AX7, 12AU7, 6DJ8, 6L6, 6550 and KT88. Drive, bias, sag, wet mix; single-ended and balanced push-pull; independently adjustable low, mid and high bands. |
-| **Soundstage** | Binaural-inspired processing at the base sample rate; synthetic head-related timing and shadowing, early reflections, bass/center protection and width/depth/detail controls. No measured HRTF dataset is required. |
+| **Soundstage** | Adaptive stereo width, synthetic ear delays, directional reflections and a finite diffuse field. Detail follows attacks, quiet overtones and phrase dynamics. Center Focus protects stable central sources. |
 | **Output** | Dry/wet, gain, automatic level matching, four-phase interpolated peak estimator and lookahead limiting; offline valve harmonic analysis (H2–H10, THD). |
 | **Stereo VU meters** | MAIN → TONE shows the final left and right output levels after gain and limiting. The illuminated scales use 0 VU = −14 dBFS RMS. |
 | **Host integration** | Stereo F32 VST3 input/output with F64 internal computation, 54 automation parameters, 173-sample reported latency and compatible binary/XML preset state. |
@@ -59,6 +59,8 @@ A new plugin instance starts with the author's [Default preset](presets/default.
 | Soundstage | On, 100% amount; width 88.75%, depth 70.3125%, center 100% |
 | Output | −7.6 dB; automatic level match and limiter enabled, ceiling −1 dB |
 
+For a more spacious headphone presentation, load [Soundstage Wide](presets/soundstage-wide.chordpreset) from OUTPUT. It keeps all non-spatial settings at their factory values. Width moves from narrow to wide. Depth shifts the balance towards later reflections. Detail changes the contrast of attacks and decays in the stereo field. Set Amount to zero to compare with the original signal at this stage.
+
 The original [Rock preset](presets/rock.chordpreset) remains available as an optional preset. Existing host states override factory defaults. Older incomplete states retain their historical missing-field defaults. The original VST3 class IDs, parameter IDs, and `.chordpreset` XML format are intentionally retained. Remove the former CHORD-like LIVE build from the host's scan paths before rescanning ACHORD; keeping two modules with the same class IDs may produce a duplicate or cached name.
 
 ## Download and install (Windows)
@@ -67,10 +69,10 @@ Open [GitHub Releases](https://github.com/AntonKryzhan/ACHORD/releases) and sele
 
 | Release asset | Use |
 | --- | --- |
-| `ACHORD-v0.1.3-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
-| `ACHORD-v0.1.3-windows-x86_64.zip` | Universal portable VST3 bundle. |
-| `ACHORD-v0.1.3-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
-| `SHA256SUMS-v0.1.3.txt` | SHA-256 integrity verification of the three assets. |
+| `ACHORD-v0.1.4-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
+| `ACHORD-v0.1.4-windows-x86_64.zip` | Universal portable VST3 bundle. |
+| `ACHORD-v0.1.4-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
+| `SHA256SUMS-v0.1.4.txt` | SHA-256 integrity verification of the three assets. |
 
 The `.exe` is an **installer**, not a standalone player. It installs the universal plugin into `C:\Program Files\Common Files\VST3\ACHORD.vst3`. For a portable ZIP, extract the complete `ACHORD.vst3` folder into your host's VST3 directory, retaining its structure:
 
