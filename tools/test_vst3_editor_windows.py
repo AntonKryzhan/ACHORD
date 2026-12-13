@@ -156,7 +156,7 @@ def click(child, x, y):
 # Sample the LED centre and neighbouring metal at 1024 x 736.
 def light_probes(tab):
     if tab == 402:
-        knobs = [(4+k,146+241*k,364) for k in range(4)] + [(15+k,430+158*k,610) for k in range(4)]
+        knobs = [(4+k,x,364) for k,x in enumerate((146,273,751,869))] + [(15+k,430+158*k,610) for k in range(4)]
         faders = [(12,50,608)]
     elif tab == 510:
         knobs = [(24+6*b+k,106+330*b+151*(k%2),500+126*(k//2)) for b in range(3) for k in range(4)]
@@ -286,6 +286,76 @@ def check_drag_latency(child, controller, index, x, y, tab, right=None):
     user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
 
 
+def check_output_meters(child):
+    import math
+    class Setup(c.Structure):
+        _fields_ = [('mode', i32), ('size', i32), ('maxBlock', i32), ('rate', c.c_double)]
+    fptr = c.POINTER(c.c_float)
+    class Bus(c.Structure):
+        _fields_ = [('channels', i32), ('silence', c.c_uint64), ('buffers', c.POINTER(fptr))]
+    class Process(c.Structure):
+        _fields_ = [('mode', i32), ('size', i32), ('frames', i32), ('ni', i32), ('no', i32),
+                    ('input', c.POINTER(Bus)), ('output', c.POINTER(Bus)), ('paramIn', ptr), ('paramOut', ptr),
+                    ('eventsIn', ptr), ('eventsOut', ptr), ('context', ptr)]
+
+    def rest_pixels():
+        user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
+        assert not ui_last_error(), ui_last_error()
+        dc = user32.GetDC(child)
+        assert dc
+        try:
+            return tuple(pixel(dc, x, 361) for x in (406, 560))
+        finally:
+            user32.ReleaseDC(child, dc)
+
+    def query(obj, iid):
+        result = ptr()
+        assert method(obj, 0, i32, ptr, ptr)(obj, iid, c.byref(result)) == 0 and result
+        return result
+
+    # A real, separately instantiated IComponent drives the two needles via IConnectionPoint.
+    info, component = ClassInfo(), ptr()
+    assert method(factory, 5, i32, i32, ptr)(factory, 0, c.byref(info)) == 0
+    assert method(factory, 6, i32, ptr, ptr, ptr)(factory, c.byref(info), unknown, c.byref(component)) == 0
+    assert method(component, 3, i32, ptr)(component, None) == 0
+    audio = query(component, uid(0x42043F99, 0xB7DA453C, 0xA569E79D, 0x9AAEC33D))
+    link = uid(0x70A4156F, 0x6E6E4026, 0x989148BF, 0xAA60D8D1)
+    source, sink = query(component, link), query(controller, link)
+    assert method(source, 3, i32, ptr)(source, sink) == 0
+    assert method(sink, 3, i32, ptr)(sink, source) == 0
+    n = 1024
+    setup = Setup(0, 0, n, 48000)
+    assert method(audio, 7, i32, ptr)(audio, c.byref(setup)) == 0
+    assert method(component, 11, i32, c.c_uint8)(component, 1) == 0
+    assert method(audio, 8, i32, c.c_uint8)(audio, 1) == 0
+    try:
+        baseline = rest_pixels()
+        assert all(rgb[0] > 170 for rgb in baseline), baseline
+        inputs = [(c.c_float*n)(*(a*math.sin(2*math.pi*k*j/n) for j in range(n))) for a,k in ((.24,11),(.16,17))]
+        bus_in = Bus(2, 0, (fptr*2)(*inputs))
+        bus_out = Bus(2, 0, (fptr*2)((c.c_float*n)(), (c.c_float*n)()))
+        data = Process(0, 0, n, 1, 1, c.pointer(bus_in), c.pointer(bus_out))
+        for _ in range(10):
+            assert method(audio, 9, i32, ptr)(audio, c.byref(data)) == 0
+            time.sleep(.016)
+            moving = rest_pixels()
+        assert all(rgb[0] < 60 for rgb in moving), moving
+        assert method(audio, 8, i32, c.c_uint8)(audio, 0) == 0
+        deadline = time.monotonic() + 2
+        while rest_pixels() != baseline:
+            assert time.monotonic() < deadline, 'VU needles did not return to rest'
+            time.sleep(.016)
+        print('PASS: VST3 output moves both VU needles and restores the idle display on stop', flush=True)
+    finally:
+        assert method(component, 11, i32, c.c_uint8)(component, 0) == 0
+        assert method(sink, 4, i32, ptr)(sink, source) == 0
+        assert method(source, 4, i32, ptr)(source, sink) == 0
+        for obj in (source, sink, audio):
+            method(obj, 2, u32)(obj)
+        assert method(component, 4, i32)(component) == 0
+        assert method(component, 2, u32)(component) == 0
+
+
 parent = ptr()
 try:
     assert method(controller, 3, i32, ptr)(controller, None) == 0
@@ -314,6 +384,7 @@ try:
     assert user32.GetParent(child) == parent
     user32.ShowWindow(parent,5)
     wait_painted(child,402)
+    check_output_meters(child)
     if '--open-only' in sys.argv:
         palette = set()
         check_lights(child, controller, 402, palette)

@@ -1,6 +1,7 @@
 module chordlike.live_editor
 native {
-    record Editor repr(C) { window: Window; width: USize; height: USize; status: U32; scene: Buffer<U64>; base_end: USize; cached_page: U32; cached_status: U32; }
+    record Needle repr(C) { position: F64; velocity: F64; }
+    record Editor repr(C) { window: Window; width: USize; height: USize; status: U32; scene: Buffer<U64>; base_end: USize; cached_page: U32; cached_status: U32; left: Needle; right: Needle; }
     // Pop at clip depth zero is a no-op in the stock DLM rasterizer. The
     // pinned native cache adapter uses it as a display-list group boundary.
     fn scene_mark(scene: &mut Buffer<U64>) -> Unit { push(scene,U64(6)); }
@@ -449,10 +450,10 @@ native {
         if page==U32(0) && index==3 { return Control(279,134,223,57,1); }
         if page==U32(0) && index==8 { return Control(520,134,223,57,1); }
         if page==U32(0) && index==10 { return Control(761,134,223,57,1); }
-        if page==U32(0) && index==4 { return Control(54,304,184,139,2); }
-        if page==U32(0) && index==5 { return Control(295,304,184,139,2); }
-        if page==U32(0) && index==6 { return Control(536,304,184,139,2); }
-        if page==U32(0) && index==7 { return Control(777,304,184,139,2); }
+        if page==U32(0) && index==4 { return Control(83,304,126,139,2); }
+        if page==U32(0) && index==5 { return Control(210,304,126,139,2); }
+        if page==U32(0) && index==6 { return Control(693,304,116,139,2); }
+        if page==U32(0) && index==7 { return Control(811,304,116,139,2); }
         if page==U32(0) && index==11 { return Control(38,491,288,60,1); }
         if page==U32(0) && index==12 { return Control(38,566,288,110,5); }
         if page==U32(0) && index==13 { return Control(355,491,304,56,1); }
@@ -719,6 +720,125 @@ native {
         else if db { push(scene,U64(100));push(scene,U64(66)); }
         else { push(scene,U64(37)); }
     }
+    // 0 VU = -14 dBFS RMS. The scale and both movements use the same
+    // square-root taper, from the left stop to +6 VU at -8 dBFS RMS.
+    fn vu_angle(position: F64) -> F64 { return -0.975+1.846*position; }
+    fn vu_mark(db: F64) -> F64 { return vu_angle(exp((db-6.0)*0.057564627324851146)); }
+    fn vu_step(n: &mut Needle, rms: F64, dt: F64) -> Bool {
+        let target: F64=sqrt(unit_level(rms*2.51188643150958));
+        let old: F64=n.position;
+        let mut rate: F64=26.0;
+        if target<old { rate=17.0; }
+        // Exact critically damped spring step, independent of the UI timer cadence.
+        let error: F64=old-target;
+        let travel: F64=(n.velocity+rate*error)*dt;
+        let decay: F64=exp(-rate*dt);
+        n.position=target+(error+travel)*decay;
+        n.velocity=(n.velocity-rate*travel)*decay;
+        if abs(n.position-target)<0.00005 && abs(n.velocity)<0.001 {
+            n.position=target;n.velocity=0.0;
+        }
+        if n.position<0.0 { n.position=0.0;n.velocity=0.0; }
+        if n.position>1.0 { n.position=1.0;n.velocity=0.0; }
+        return old!=n.position;
+    }
+    export unsafe fn live_ui_meter_tick(h: OpaqueHandle, left: F64, right: F64, seconds: F64) -> Bool {
+        if h==handle(null<U8>()) || !is_finite(seconds) || seconds<=0.0 { return false; }
+        let e: Ptr<Editor>=handle_ptr<Editor>(h);
+        let dt: F64=min_ui(seconds,0.5);
+        let changedL: Bool=vu_step(&mut (*e).left,left,dt);
+        let changedR: Bool=vu_step(&mut (*e).right,right,dt);
+        return changedL || changedR;
+    }
+    // Subpixel widths in sixteenths of a design pixel keep fine ticks and needles smooth.
+    fn vu_ray(scene: &mut Buffer<U64>, x: USize, y: USize, a: F64, r0: F64, r1: F64, width: U64, color: U64) -> Unit {
+        push(scene,U64(2));push(scene,width);push(scene,U64(0));push(scene,color);push(scene,U64(2));
+        arc_point(scene,U64(0),cast<F64>(x),cast<F64>(y),r0,a);
+        arc_point(scene,U64(1),cast<F64>(x),cast<F64>(y),r1,a);
+    }
+    fn vu_arc(scene: &mut Buffer<U64>, x: USize, y: USize, r: F64, a: F64, b: F64, width: U64, color: U64) -> Unit {
+        let n: USize=cast<USize>(ceil((b-a)*23.0));
+        push(scene,U64(2));push(scene,width);push(scene,U64(0));push(scene,color);push(scene,cast<U64>(n+1));
+        arc_point(scene,U64(0),cast<F64>(x),cast<F64>(y),r,a);
+        for k in 1..(n+1) {
+            arc_point(scene,U64(1),cast<F64>(x),cast<F64>(y),r,a+(b-a)*cast<F64>(k)/cast<F64>(n));
+        }
+    }
+    fn vu_label(scene: &mut Buffer<U64>, x: USize, db: F64, label: Utf8, color: U64) -> Unit {
+        let a: F64=vu_mark(db);
+        let px: USize=cast<USize>(floor(cast<F64>(x)+69.0*sin(a)+0.5));
+        let py: USize=cast<USize>(floor(381.0-69.0*cos(a)+0.5));
+        center_text(scene,px-12,py-4,26,8,color,label);
+    }
+    fn vu_dial(scene: &mut Buffer<U64>, x: USize, channel: Utf8) -> Unit {
+        // Black glass, a recessed brass lip and the two pools of light above the pivot.
+        add_ellipse(scene,x,357,70,70,rgb(0,0,0)+255);
+        metal_disc(scene,x,356,69,rgb(77,79,64)+255,rgb(22,25,25)+255);
+        metal_disc(scene,x,356,68,rgb(6,7,5)+255,rgb(44,40,28)+255);
+        add_ellipse(scene,x,356,66,66,rgb(2,3,2)+255);
+        glow_dot(scene,x-16,330,48,rgb(121,173,10)+54);
+        glow_dot(scene,x+30,337,36,rgb(255,132,22)+47);
+        vu_arc(scene,x,356,65.0,-1.47,1.47,18,rgb(242,198,85)+62);
+        vu_arc(scene,x,356,64.0,-1.25,0.42,14,rgb(217,255,86)+60);
+        vu_arc(scene,x,356,63.0,-0.83,0.45,22,rgb(238,255,155)+21);
+        let start: F64=vu_angle(0.0);let zero: F64=vu_mark(0.0);let end: F64=vu_angle(1.0);
+        let green: U64=rgb(213,255,84);let amber: U64=rgb(255,167,47);
+        let lime: U64=rgb(174,255,24);let hot: U64=rgb(255,96,12);
+        vu_arc(scene,x,381,53.0,start,zero,236,lime+13);
+        vu_arc(scene,x,381,53.0,start,zero,148,lime+27);
+        vu_arc(scene,x,381,53.0,start,zero,86,lime+67);
+        vu_arc(scene,x,381,53.0,start,zero,43,green+255);
+        vu_arc(scene,x,381,53.0,zero+0.045,end,236,hot+18);
+        vu_arc(scene,x,381,53.0,zero+0.045,end,142,hot+42);
+        vu_arc(scene,x,381,53.0,zero+0.045,end,78,hot+84);
+        vu_arc(scene,x,381,53.0,zero+0.045,end,43,amber+255);
+        vu_arc(scene,x,381,48.0,start,zero,11,green+176);
+        vu_arc(scene,x,381,48.0,zero+0.035,end,11,amber+203);
+        for k in 0..27 {
+            let db: F64=cast<F64>(k)-20.0;
+            let a: F64=vu_mark(db);
+            let mut ink: U64=green;let mut halo: U64=lime;
+            if k>20 { ink=amber;halo=hot; }
+            if k==0 || k==5 || k==10 || k==16 || k==20 || k==23 || k==26 {
+                vu_ray(scene,x,381,a,53.0,61.0,76,halo+48);
+                vu_ray(scene,x,381,a,53.0,61.0,24,ink+255);
+            } else if k>=10 || k%2==0 {
+                vu_ray(scene,x,381,a,54.0,57.5,13,ink+223);
+            }
+        }
+        vu_ray(scene,x,381,start,53.0,58.0,19,green+238);
+        vu_ray(scene,x,381,vu_mark(-30.0),53.0,57.0,13,green+219);
+        vu_label(scene,x,-20.0,"-20",green+255);
+        vu_label(scene,x,-10.0,"-10",green+255);
+        vu_label(scene,x,-4.0,"-4",green+255);
+        vu_label(scene,x,0.0,"0",rgb(255,245,162)+255);
+        vu_label(scene,x,3.0,"+3",amber+255);
+        vu_label(scene,x,6.0,"+6",amber+255);
+        center_text(scene,x-28,297,60,8,rgb(219,244,123)+235,"LEVEL");
+        center_text(scene,x-23,347,50,13,rgb(250,220,149)+232,"VU");
+        add_line(scene,x-55,388,x+55,388,1,rgb(117,103,71)+90);
+        center_text(scene,x-34,396,72,10,rgb(255,219,152)+219,channel);
+    }
+    fn vu_panel(scene: &mut Buffer<U64>) -> Unit {
+        metal_gradient(scene,343,280,338,154,12,rgb(81,87,87)+255,rgb(244,248,247)+255);
+        metal_gradient(scene,344,281,336,152,11,rgb(8,11,13)+255,rgb(57,61,62)+255);
+        metal_gradient(scene,346,283,332,148,9,rgb(44,47,45)+255,rgb(6,7,8)+255);
+        add_rect(scene,348,285,328,144,8,rgb(1,2,2)+255);
+        vu_dial(scene,435,"LEFT");
+        vu_dial(scene,589,"RIGHT");
+    }
+    fn vu_needle(scene: &mut Buffer<U64>, x: USize, position: F64) -> Unit {
+        let a: F64=vu_angle(position);
+        vu_ray(scene,x+1,383,a,1.0,59.0,44,rgb(0,0,0)+150);
+        vu_ray(scene,x,381,a,1.0,60.0,74,rgb(255,126,37)+30);
+        vu_ray(scene,x,381,a,1.0,60.0,29,rgb(255,107,28)+255);
+        vu_ray(scene,x,381,a,1.0,60.0,13,rgb(255,242,196)+255);
+        add_ellipse(scene,x,382,9,9,rgb(0,0,0)+240);
+        metal_disc(scene,x,381,8,rgb(153,138,95)+255,rgb(30,25,15)+255);
+        metal_disc(scene,x,381,7,rgb(49,52,45)+255,rgb(7,8,7)+255);
+        metal_disc(scene,x,381,3,rgb(175,160,119)+255,rgb(42,40,33)+255);
+        scene_mark(scene);
+    }
     fn panel(scene: &mut Buffer<U64>, x: USize, y: USize, w: USize, h: USize, label: Utf8) -> Unit {
         metal_plate(scene,x,y,w,h,12);
         add_text(scene,x+18,y+12,15,U64(642011647),label);
@@ -746,7 +866,11 @@ native {
             let mut radius: USize=32;
             if index>=44 && index<=47 { cy=c.y+91;radius=52; }
             if !dynamic {
-                center_text(scene,c.x+8,c.y,c.w-16,14,U64(927289087),control_title(index));
+                if index>=4 && index<=7 {
+                    let mut tx: USize=cx-84;
+                    if index==5 || index==6 { tx=tx+7; }
+                    center_text(scene,tx,c.y,168,14,U64(927289087),control_title(index));
+                } else { center_text(scene,c.x+8,c.y,c.w-16,14,U64(927289087),control_title(index)); }
                 // Machined recess, dark knurled wheel and spun aluminum cap.
                 add_ellipse(scene,cx,cy+2,radius+3,radius+3,U64(1651340543));
                 metal_disc(scene,cx,cy,radius+2,U64(910248703),U64(4059362815));
@@ -821,6 +945,7 @@ native {
                 panel(scene,18,84,988,175,"RECONSTRUCTION");
                 add_text(scene,38,215,13,U64(927289087),"LIVE reconstruction / oversampling and DAC filter");
                 panel(scene,18,270,988,173,"TONE");
+                vu_panel(scene);
                 panel(scene,18,454,315,246,"DAC");
                 panel(scene,344,454,662,246,"VALVE");
             }
@@ -962,16 +1087,20 @@ native {
         } else { resize(&mut e.scene,e.base_end); }
         if page==U32(1) { ui_spatial(&mut e.scene,&input,true); }
         else { draw_dsp(&mut e.scene,&input,page,e.status,true); }
+        if page==U32(0) {
+            vu_needle(&mut e.scene,435,e.left.position);
+            vu_needle(&mut e.scene,589,e.right.position);
+        }
         if page==U32(3) {draw_harmonics(&mut e.scene,&input,count);scene_mark(&mut e.scene);}
         window_scene(&e.window,&e.scene,e.width,e.height,e.width,1024);
     }
     export unsafe fn live_ui_create(parent: USize) -> OpaqueHandle {
-        let editor: Box<Editor> = box<Editor>(Editor(window_child(parent,"ACHORD",1024,736),1024,736,U32(0),buffer<U64>(0),0,U32(5),U32(0)));
+        let editor: Box<Editor> = box<Editor>(Editor(window_child(parent,"ACHORD",1024,736),1024,736,U32(0),buffer<U64>(0),0,U32(5),U32(0),Needle(0.0,0.0),Needle(0.0,0.0)));
         return handle(into_raw(move editor));
     }
     // The Win32 VST3 adapter may own the child HWND while DLM owns its renderer.
     export unsafe fn live_ui_attach(surface: USize) -> OpaqueHandle {
-        let editor: Box<Editor> = box<Editor>(Editor(window_attach(surface,1024,736),1024,736,U32(0),buffer<U64>(0),0,U32(5),U32(0)));
+        let editor: Box<Editor> = box<Editor>(Editor(window_attach(surface,1024,736),1024,736,U32(0),buffer<U64>(0),0,U32(5),U32(0),Needle(0.0,0.0),Needle(0.0,0.0)));
         return handle(into_raw(move editor));
     }
     export unsafe fn live_ui_handle(h: OpaqueHandle) -> USize {

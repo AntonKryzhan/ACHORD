@@ -125,9 +125,11 @@ static int is_component(const char *x){return uidmatch(x,0xE831FF31,0xF2D54301,0
 static int is_audio(const char *x){return uidmatch(x,0x42043F99,0xB7DA453C,0xA569E79D,0x9AAEC33D);}
 static int is_ctrl(const char *x){return uidmatch(x,0xDCD7BBE3,0x7742448D,0xA874AACC,0x979C759E);}
 
-typedef struct {Obj component,audio;atomic_uint refs;void*dsp,*spatial;double rate;double values[N],applied[N];} Processor;
+#include "meter.h"
+
+typedef struct {Obj component,audio;atomic_uint refs;void*dsp,*spatial;double rate;double values[N],applied[N];OutputMeter meter;MeterLink link;} Processor;
 typedef struct View View;
-typedef struct {Obj iface;atomic_uint refs;double values[N];void*handler;View*views;} Controller;
+typedef struct {Obj iface;atomic_uint refs;double values[N];void*handler;View*views;MeterLink link;} Controller;
 #define PROC(i) ((Processor*)(i))
 #define FROM_AUDIO(i) ((Processor*)((char*)(i)-offsetof(Processor,audio)))
 static const void* cvt[14], *avt[11], *evt[18], *fvt[7];
@@ -136,14 +138,14 @@ static void destroy_stages(Processor*p){
     if(p->dsp){live_destroy(p->dsp);p->dsp=NULL;}
 }
 static uint32_t CALL add_p(void*i){return atomic_fetch_add(&PROC(i)->refs,1)+1;}
-static uint32_t CALL release_p(void*i){Processor*p=PROC(i);unsigned n=atomic_fetch_sub(&p->refs,1);if(n==1){destroy_stages(p);free(p);}return n-1;}
+static uint32_t CALL release_p(void*i){Processor*p=PROC(i);unsigned n=atomic_fetch_sub(&p->refs,1);if(n==1){link_close(&p->link);destroy_stages(p);free(p);}return n-1;}
 static uint32_t CALL add_a(void*i){return add_p(FROM_AUDIO(i));}
 static uint32_t CALL release_a(void*i){return release_p(FROM_AUDIO(i));}
 static R CALL qi_p(void*i,const char*name,void**out){Processor*p=PROC(i);if(!out)return E_ARG;*out=0;
-    if(is_unknown(name)||is_component(name))*out=&p->component;else if(is_audio(name))*out=&p->audio;else return E_NOIF;add_p(p);return OK;}
+    if(is_unknown(name)||is_component(name))*out=&p->component;else if(is_audio(name))*out=&p->audio;else if(is_meter_link(name))*out=&p->link;else return E_NOIF;add_p(p);return OK;}
 static R CALL qi_a(void*i,const char*n,void**out){return qi_p(FROM_AUDIO(i),n,out);}
-static R CALL init_p(void*i,void*ctx){(void)i;(void)ctx;return OK;}
-static R CALL term_p(void*i){destroy_stages(PROC(i));return OK;}
+static R CALL init_p(void*i,void*ctx){link_host(&PROC(i)->link,ctx);return OK;}
+static R CALL term_p(void*i){link_close(&PROC(i)->link);meter_reset(&PROC(i)->meter);destroy_stages(PROC(i));return OK;}
 static R CALL controller_class(void*i,UID result){(void)i;if(!result)return E_ARG;class_id(result,1);return OK;}
 static R CALL set_io(void*i,int32_t mode){(void)i;(void)mode;return OK;}
 static int32_t CALL bus_count(void*i,int32_t media,int32_t direction){(void)i;return (media==0&&(direction==0||direction==1))?1:0;}
@@ -151,7 +153,7 @@ static R CALL bus_info(void*i,int32_t media,int32_t dir,int32_t idx,BusInfo*b){(
 static R CALL routing(void*i,void*a,void*b){(void)i;(void)a;(void)b;return E_NI;}
 static R CALL activate_bus(void*i,int32_t m,int32_t dir,int32_t index,uint8_t active){(void)i;(void)active;return !m&&!index&&(dir==0||dir==1)?OK:FAIL;}
 static R CALL active_p(void*i,uint8_t active){Processor*p=PROC(i);
-    if(!active){if(p->dsp)live_reset(p->dsp);if(p->spatial)live_spatial_reset(p->spatial);for(int k=0;k<N;k++)p->applied[k]=-1;}
+    if(!active){meter_reset(&p->meter);if(p->dsp)live_reset(p->dsp);if(p->spatial)live_spatial_reset(p->spatial);for(int k=0;k<N;k++)p->applied[k]=-1;}
     return OK;}
 static R read_stream(void*s,void*dst,int32_t size){if(!s)return FAIL;int32_t got=0;return MC(s,3,R,void*,int32_t,int32_t*)(s,dst,size,&got)==OK&&got==size?OK:FAIL;}
 static R write_stream(void*s,void*src,int32_t size){if(!s)return FAIL;int32_t done=0;return MC(s,4,R,void*,int32_t,int32_t*)(s,src,size,&done)==OK&&done==size?OK:FAIL;}
@@ -177,10 +179,10 @@ static R CALL setup(void*i,Setup*s){Processor*p=FROM_AUDIO(i);if(!s||s->sampleSi
     void*spatial=live_spatial_create(s->rate);
     if(!spatial){live_destroy(dsp);return FAIL;}
     destroy_stages(p);
-    p->dsp=dsp;p->spatial=spatial;p->rate=s->rate;
+    p->dsp=dsp;p->spatial=spatial;p->rate=s->rate;meter_setup(&p->meter,p->rate);
     for(int k=0;k<N;k++)p->applied[k]=-1;
     return OK;}
-static R CALL processing(void*i,uint8_t b){(void)i;(void)b;return OK;}
+static R CALL processing(void*i,uint8_t b){if(!b)meter_reset(&FROM_AUDIO(i)->meter);return OK;}
 static float vf(Processor*p,int i){return (float)plain(i,p->values[i]);}
 static uint32_t vu(Processor*p,int i){return (uint32_t)plain(i,p->values[i]);}
 static float pct(Processor*p,int i){return vf(p,i)*0.01f;}
@@ -234,7 +236,11 @@ static R CALL process_audio(void*i,Process*d){Processor*p=FROM_AUDIO(i);if(!d||d
       if(offset<0)offset=0;
       if(offset<next)next=offset;
     }}
-    if(next>d->frames)return process_piece(p,d,pos,d->frames);
+    if(next>d->frames){
+      R rc=process_piece(p,d,pos,d->frames);
+      if(rc==OK&&d->frames>0)meter_measure(&p->meter,d->out->f32[0],d->out->f32[1],d->frames);
+      return rc;
+    }
     R result=process_piece(p,d,pos,next);if(result!=OK)return result;
     int moved=0;for(int j=0;j<count;j++)while(q[j].cursor<q[j].count){
       int32_t offset=0;double value=0;if(!get_point(&q[j],&offset,&value)||offset>next)break;
@@ -250,10 +256,10 @@ static uint32_t CALL tail(void*i){double rate=FROM_AUDIO(i)->rate;
     return 173u+(uint32_t)ceil(0.060*rate);}
 
 static uint32_t CALL add_c(void*i){return atomic_fetch_add(&((Controller*)i)->refs,1)+1;}
-static uint32_t CALL release_c(void*i){Controller*c=i;unsigned n=atomic_fetch_sub(&c->refs,1);if(n==1){if(c->handler)MC(c->handler,2,uint32_t)(c->handler);free(c);}return n-1;}
-static R CALL qi_c(void*i,const char*name,void**out){if(!out)return E_ARG;*out=NULL;if(!is_unknown(name)&&!is_ctrl(name))return E_NOIF;*out=i;add_c(i);return OK;}
-static R CALL init_c(void*i,void*ctx){(void)i;(void)ctx;return OK;}
-static R CALL term_c(void*i){(void)i;return OK;}
+static uint32_t CALL release_c(void*i){Controller*c=i;unsigned n=atomic_fetch_sub(&c->refs,1);if(n==1){link_close(&c->link);if(c->handler)MC(c->handler,2,uint32_t)(c->handler);free(c);}return n-1;}
+static R CALL qi_c(void*i,const char*name,void**out){if(!out)return E_ARG;*out=NULL;if(is_meter_link(name))*out=&((Controller*)i)->link;else if(is_unknown(name)||is_ctrl(name))*out=i;else return E_NOIF;add_c(i);return OK;}
+static R CALL init_c(void*i,void*ctx){link_host(&((Controller*)i)->link,ctx);return OK;}
+static R CALL term_c(void*i){link_close(&((Controller*)i)->link);return OK;}
 static void view_mark_dirty(Controller*c);
 static R CALL set_c(void*i,void*s){Controller*c=i;R r=load(s,c->values);if(r==OK)view_mark_dirty(c);return r;}
 static R CALL get_c(void*i,void*s){return save(s,((Controller*)i)->values);}
@@ -299,6 +305,8 @@ struct View {
     double drag_value;
     int dirty,painting,detach_pending,first_frame,attaching;
     DWORD last_frame_tick;
+    MeterReader meter;
+    LARGE_INTEGER meter_tick,meter_frequency;
     int32_t render_width,render_height;
     uint32_t page,preset_status;
     int harmonic_status;
@@ -459,6 +467,28 @@ finished:
     if(v->detach_pending)view_detach(v);
     view_release(v);
     return ok;
+}
+static void view_timer(View*v){
+    if(v->painting||v->attaching||v->detach_pending)return;
+    if(v->page!=0||!v->first_frame||!v->editor||!IsWindowVisible(v->hwnd)){
+        if(v->dirty)view_paint(v);
+        return;
+    }
+    /* A proxy can re-enter the host during notify, including removing the view. */
+    view_add(v);v->painting=1;
+    uint64_t packet=meter_read(&v->controller->link);
+    if(!v->detach_pending&&v->page==0){
+        LARGE_INTEGER now;QueryPerformanceCounter(&now);
+        double dt=v->meter_tick.QuadPart?(double)(now.QuadPart-v->meter_tick.QuadPart)/v->meter_frequency.QuadPart:0.016;
+        v->meter_tick=now;
+        double left,right;
+        meter_levels(&v->meter,packet,dt,&left,&right);
+        if(live_ui_meter_tick(v->editor,left,right,dt))v->dirty=1;
+    }
+    v->painting=0;
+    if(v->detach_pending)view_detach(v);
+    else if(v->dirty)view_paint(v);
+    view_release(v);
 }
 static double view_quantize(int i,double value){
     value=clamp(value);
@@ -637,7 +667,7 @@ static LRESULT CALLBACK view_window_proc(HWND hwnd,UINT message,WPARAM wp,LPARAM
             }
             break;
         case WM_TIMER:
-            if(wp==0xD1A3){if(v->dirty)view_paint(v);return 0;}
+            if(wp==0xD1A3){view_timer(v);return 0;}
             break;
         case WM_LBUTTONDOWN:{
             LRESULT result=CallWindowProcW(next,hwnd,message,wp,lp);
@@ -772,6 +802,8 @@ static R CALL view_attached(void*i,void*parent,const char*platform){
     v->render_width=1024;v->render_height=736;
     v->first_frame=0;v->detach_pending=0;v->attaching=1;
     if(!view_resize_window(v)){view_report_error("attach size","invalid editor size",0);view_detach(v);return FAIL;}
+    v->meter=(MeterReader){0};v->meter_tick.QuadPart=0;
+    QueryPerformanceFrequency(&v->meter_frequency);
     if(!SetTimer(v->hwnd,0xD1A3,CHORD_GUI_FRAME_MS,NULL))view_log("SetTimer","using posted frame and WM_PAINT",GetLastError(),0);
     ShowWindow(v->hwnd,SW_SHOWNA);
     v->attaching=0;
@@ -858,14 +890,18 @@ static R CALL class_info(void*i,int32_t idx,ClassInfo*out){(void)i;if(!out||idx<
    strcpy(out->name,idx?"ACHORD Controller":"ACHORD");return OK;}
 static R CALL create(void*i,const char*cid,const char*name,void**out){(void)i;if(!cid||!name||!out)return E_ARG;*out=NULL;UID comp,ctrl;class_id(comp,0);class_id(ctrl,1);
   if(!memcmp(cid,comp,16)){
-    if(!is_unknown(name)&&!is_component(name)&&!is_audio(name))return E_NOIF;
+    if(!is_unknown(name)&&!is_component(name)&&!is_audio(name)&&!is_meter_link(name))return E_NOIF;
     Processor*p=calloc(1,sizeof *p);if(!p)return FAIL;p->component.vt=cvt;p->audio.vt=avt;atomic_init(&p->refs,1);
     defaults(p->values);for(int j=0;j<N;j++)p->applied[j]=-1;p->rate=48000;
-    *out=is_audio(name)?(void*)&p->audio:(void*)&p->component;return OK;
+    atomic_init(&p->meter.packet,0);
+    p->link=(MeterLink){.iface={meter_vt},.owner=p,.source=&p->meter};
+    *out=is_meter_link(name)?(void*)&p->link:is_audio(name)?(void*)&p->audio:(void*)&p->component;return OK;
   }
   if(!memcmp(cid,ctrl,16)){
-    if(!is_unknown(name)&&!is_ctrl(name))return E_NOIF;
-    Controller*c=calloc(1,sizeof *c);if(!c)return FAIL;c->iface.vt=evt;atomic_init(&c->refs,1);defaults(c->values);*out=c;return OK;
+    if(!is_unknown(name)&&!is_ctrl(name)&&!is_meter_link(name))return E_NOIF;
+    Controller*c=calloc(1,sizeof *c);if(!c)return FAIL;c->iface.vt=evt;atomic_init(&c->refs,1);defaults(c->values);
+    c->link=(MeterLink){.iface={meter_vt},.owner=c};
+    *out=is_meter_link(name)?(void*)&c->link:(void*)c;return OK;
   }return E_NOIF;
 }
 static const void* fvt[7]={(void*)qi_f,(void*)add_f,(void*)release_f,(void*)factory_info,(void*)class_count,(void*)class_info,(void*)create};

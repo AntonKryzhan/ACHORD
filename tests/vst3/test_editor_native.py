@@ -23,6 +23,7 @@ for name, result, args in (
     ('live_ui_resize', None, [c.c_void_p, c.c_size_t, c.c_size_t]),
     ('live_ui_draw', None, [c.c_void_p, c.POINTER(c.c_double), c.c_size_t]),
     ('live_ui_draw_page', None, [c.c_void_p, c.POINTER(c.c_double), c.c_size_t, c.c_uint32]),
+    ('live_ui_meter_tick', c.c_bool, [c.c_void_p] + [c.c_double] * 3),
     ('live_ui_hit', c.c_int32, [c.c_size_t] * 4),
     ('live_ui_tab_at', c.c_int32, [c.c_size_t] * 4),
     ('live_ui_page_hit', c.c_int32, [c.c_uint32]+[c.c_size_t] * 4),
@@ -35,6 +36,12 @@ for name, result, args in (
 # Pure layout tests for the new MAIN, 3-BAND, OUTPUT, COLOR and Soundstage tabs.
 assert u.live_ui_hit(38, 160, 1024, 736) == 2
 assert u.live_ui_hit(145, 364, 1024, 736) == 4
+for index, x0 in enumerate((146, 273, 751, 869), 4):
+    assert u.live_ui_hit(x0, 364, 1024, 736) == index
+    assert u.live_ui_hit(x0//2, 182, 512, 368) == index
+for x0 in range(343, 681):
+    assert u.live_ui_hit(x0, 364, 1024, 736) == -1
+assert not u.live_ui_meter_tick(None, 0.1, 0.2, 0.016)
 assert u.live_ui_hit(0, 0, 1024, 736) == -1
 assert u.live_ui_page_hit(2, 90, 333, 1024, 736) == 22
 assert u.live_ui_page_hit(2, 900, 620, 1024, 736) == 39
@@ -106,6 +113,14 @@ try:
         u.live_ui_resize(ui, 1024, 736)
         check_ui()
         u.live_ui_draw(ui, values, 48)
+        check_ui()
+        assert not u.live_ui_meter_tick(ui, 0, 0, .016)
+        assert u.live_ui_meter_tick(ui, .2, .08, .016)
+        u.live_ui_draw(ui, values, 48)
+        assert not u.live_ui_meter_tick(ui, .2, .08, float('nan'))
+        for _ in range(90):
+            u.live_ui_meter_tick(ui, 0, 0, .016)
+        assert not u.live_ui_meter_tick(ui, 0, 0, .016)
         check_ui()
         spatial = (c.c_double * 54)(*values, float(k), .6, .66, .57, .44, .8)
         for page in (0, 2, 3, 4, 1):

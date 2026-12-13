@@ -1,10 +1,9 @@
-# ACHORD v0.1.2 — Illuminated controls
+# ACHORD v0.1.3 — Stereo VU meters
 
-- Each of the 24 knobs and 9 faders has a distinct color inspired by the Hugo 2 LED palette. As the value rises, the scale brightens and casts a stronger glow onto the brushed metal.
-- The pointer and fader marker keep their color at minimum. Shared controls keep the same hue across pages.
-- Selector lamps, active tabs and switches, Soundstage markers and harmonic bars now use the same palette. Soundstage faders dim when processing is off.
-- The native DLM renderer draws the glow inside the existing per-window cache. No OpenGL context or new runtime dependency is required.
-- The Windows build checks all 33 scales for distinct colors, increasing brightness and clean redraws after reset.
+- MAIN → TONE now has a pair of illuminated meters between DAC Character and Output Gain. Each needle follows its own output channel after gain and limiting.
+- The black dial faces have yellow-green scales with amber markings above 0 VU. The meters show RMS level with 0 VU at −14 dBFS RMS and a +6 VU upper stop.
+- The needles rise and settle smoothly, including when playback stops. Only moving parts are redrawn during metering.
+- The Windows build feeds stereo audio through the VST3 processor and checks needle motion and return to rest in the editor.
 
 The audio engine, 54 parameters, VST3 class IDs, presets and 173-sample latency are unchanged.
 

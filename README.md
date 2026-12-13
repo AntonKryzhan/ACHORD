@@ -7,7 +7,7 @@
 [![Language](https://img.shields.io/badge/Language-DLM-168dba?style=flat-square)](https://github.com/AntonKryzhan/DLM)
 ![Format](https://img.shields.io/badge/Format-VST3%20x64-444d56?style=flat-square)
 ![DSP](https://img.shields.io/badge/DSP-2%C3%97--64%C3%97%20oversampling-168dba?style=flat-square)
-![Version](https://img.shields.io/badge/Version-0.1.2-444d56?style=flat-square)
+![Version](https://img.shields.io/badge/Version-0.1.3-444d56?style=flat-square)
 
 [Downloads](https://github.com/AntonKryzhan/ACHORD/releases) · [DLM compiler](https://github.com/AntonKryzhan/DLM) · [Build from source](#build-on-windows) · [Русский](README-RU.md)
 
@@ -42,6 +42,7 @@ ACHORD is a software effect, not a physical DAC, circuit-level hardware emulator
 | **Valve modeling** | Six Koren-derived valve models: 12AX7, 12AU7, 6DJ8, 6L6, 6550 and KT88. Drive, bias, sag, wet mix; single-ended and balanced push-pull; independently adjustable low, mid and high bands. |
 | **Soundstage** | Binaural-inspired processing at the base sample rate; synthetic head-related timing and shadowing, early reflections, bass/center protection and width/depth/detail controls. No measured HRTF dataset is required. |
 | **Output** | Dry/wet, gain, automatic level matching, four-phase interpolated peak estimator and lookahead limiting; offline valve harmonic analysis (H2–H10, THD). |
+| **Stereo VU meters** | MAIN → TONE shows the final left and right output levels after gain and limiting. The illuminated scales use 0 VU = −14 dBFS RMS. |
 | **Host integration** | Stereo F32 VST3 input/output with F64 internal computation, 54 automation parameters, 173-sample reported latency and compatible binary/XML preset state. |
 
 ## Factory sound — Default
@@ -66,10 +67,10 @@ Open [GitHub Releases](https://github.com/AntonKryzhan/ACHORD/releases) and sele
 
 | Release asset | Use |
 | --- | --- |
-| `ACHORD-v0.1.2-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
-| `ACHORD-v0.1.2-windows-x86_64.zip` | Universal portable VST3 bundle. |
-| `ACHORD-v0.1.2-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
-| `SHA256SUMS-v0.1.2.txt` | SHA-256 integrity verification of the three assets. |
+| `ACHORD-v0.1.3-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
+| `ACHORD-v0.1.3-windows-x86_64.zip` | Universal portable VST3 bundle. |
+| `ACHORD-v0.1.3-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
+| `SHA256SUMS-v0.1.3.txt` | SHA-256 integrity verification of the three assets. |
 
 The `.exe` is an **installer**, not a standalone player. It installs the universal plugin into `C:\Program Files\Common Files\VST3\ACHORD.vst3`. For a portable ZIP, extract the complete `ACHORD.vst3` folder into your host's VST3 directory, retaining its structure:
 
@@ -102,6 +103,7 @@ flowchart TD
 | [`src/chordlike/spatial.dlm`](src/chordlike/spatial.dlm) | Spatial state, fractional delay taps, synthetic binaural/reflection processing and bounded stereo shaping. The historical module path is retained for compatibility. |
 | [`src/live_editor.dlm`](src/live_editor.dlm) | Native DLM vector graphics, brushed metal panels, engraved typography, controls, geometry and hit testing. |
 | [`vst3/bridge.c`](vst3/bridge.c) | VST3 factory/component/controller interfaces, parameter metadata and automation, state, host window lifecycle. |
+| [`vst3/meter.h`](vst3/meter.h) | Per-instance stereo RMS and VST3 processor/controller meter transport. |
 | [`vst3/preset_xml.h`](vst3/preset_xml.h) | Locale-independent, legacy-compatible XML preset handling. |
 | [`include/`](include/) | C ABI headers shared by generated DLM code, the adapter and tests. |
 | [`tests/`](tests/) · [`tools/`](tools/) | ABI/editor and DSP regression tests, performance profiling, build and installer tooling. C++ files are test-only reference harnesses, not runtime dependencies. |
