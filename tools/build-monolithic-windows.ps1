@@ -65,7 +65,7 @@ function New-DlmObject([string]$name, [string]$relativeSource, [bool]$editor) {
         # Keep Win32 callbacks, TLS, SEH/setjmp and the renderer outside whole-program LTO.
         Invoke-Checked $cc @('-std=gnu11','-O2','-fno-lto','-fno-fast-math','-ffp-contract=off','-w','-c',$objectSource,'-o',$object)
     } else {
-        Invoke-Checked $cc (@('-std=gnu11','-O3','-flto','-ftree-vectorize','-fno-fast-math','-ffp-contract=off','-w','-c',$objectSource,'-o',$object) + $cpuFlags)
+        Invoke-Checked $cc (@('-std=gnu11','-O3','-flto','-funroll-loops','-ftree-vectorize','-fno-fast-math','-ffp-contract=off','-w','-c',$objectSource,'-o',$object) + $cpuFlags)
     }
 }
 
@@ -92,7 +92,7 @@ try {
     Invoke-Checked $cc @('-std=gnu11','-O2','-fno-lto','-fno-fast-math','-ffp-contract=off','-DCHORD_MONOLITHIC',"-I$include",'-c',$bridge,'-o',$bridgeObject)
     # -static applies to GCC's support libraries, not to the PE DLL output.
     # The Windows system import libraries remain ordinary OS imports.
-    Invoke-Checked $cc (@('-std=gnu11','-O3','-flto','-fno-fast-math','-ffp-contract=off','-shared','-static','-static-libgcc','-static-libstdc++',$bridgeObject,(Join-Path $work 'core.o'),(Join-Path $work 'editor.o'),'-Wl,--no-undefined,--exclude-all-symbols','-Wl,-Bstatic','-Wl,--start-group','-latomic','-lwinpthread','-Wl,--end-group','-lcomdlg32','-luser32','-lgdi32','-lshell32','-lws2_32','-ladvapi32','-lm','-o',$plugin) + $cpuFlags)
+    Invoke-Checked $cc (@('-std=gnu11','-O3','-flto','-funroll-loops','-fno-fast-math','-ffp-contract=off','-shared','-static','-static-libgcc','-static-libstdc++',$bridgeObject,(Join-Path $work 'core.o'),(Join-Path $work 'editor.o'),'-Wl,--no-undefined,--exclude-all-symbols','-Wl,-Bstatic','-Wl,--start-group','-latomic','-lwinpthread','-Wl,--end-group','-lcomdlg32','-luser32','-lgdi32','-lshell32','-lws2_32','-ladvapi32','-lm','-o',$plugin) + $cpuFlags)
     if (-not (Test-Path -LiteralPath $plugin -PathType Leaf)) { throw 'No VST3 output.' }
     $pe = & $objdump '-p' $plugin
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect VST3 PE imports/exports.' }

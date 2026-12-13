@@ -239,37 +239,49 @@ native {
     // The integral part is already exactly representable. Adding 2^52 puts
     // a small nonnegative integer in the mantissa without a second FP cast.
     fn dsp_small_index(integral: F64) -> USize {
-        if integral>=0.0 && integral<=2048.0 {
-            return cast<USize>(bits(integral+4503599627370496.0) & U64(0x000fffffffffffff));
-        }
-        return cast<USize>(integral);
+        // All callers pass clamped indices in [0,2047].
+        return cast<USize>(bits(integral+4503599627370496.0) & U64(0x7ff));
     }
     record TubeParams repr(C) { desiredDrive: F64; desiredBias: F64; desiredSag: F64; desiredWet: F64; smoothing: F64; envelopeAttack: F64; envelopeRelease: F64; transitionStep: F64; }
     fn tube_parameters(t: &Tube) -> TubeParams {
         return TubeParams(t.desiredDrive,t.desiredBias,t.desiredSag,t.desiredWet,t.smoothing,t.envelopeAttack,t.envelopeRelease,t.transitionStep);
     }
-    fn tube_lookup(curves: &Buffer<F64>, typ: USize, x: F64, bias: F64) -> F64 {
-        if typ==0 {return x;}
-        let pos: F64=min_f(x,-2.5,2.5)*(2048.0/5.0)+1024.0;
-        let integral: F64=trunc(min_f(pos,0.0,2047.0));
+    // pos is in [0,2048]. Use the last interval at its upper endpoint.
+    fn tube_lookup(curves: &Buffer<F64>, base: USize, pos: F64, biasFraction: F64) -> F64 {
+        let mut integral: F64=trunc(pos);
+        if integral>2047.0 {integral=2047.0;}
         let index: USize=dsp_small_index(integral);
         let fractional: F64=pos-integral;
-        let biasPos: F64=min_f(bias,-1.0,1.0)+1.0;
-        let mut biasIndex: USize=0;
-        let mut biasIntegral: F64=0.0;
-        if biasPos>=1.0 {biasIndex=1;biasIntegral=1.0;}
-        else if !is_finite(biasPos) {biasIndex=cast<USize>(trunc(biasPos));}
-        let biasFraction: F64=biasPos-biasIntegral;
-        let row: USize=(typ-1)*6147+index*3+biasIndex;
-        let values: Slice<F64>=slice(curves,row,5);
+        let values: Slice<F64>=slice(curves,base+index*3,5);
         let u: F64=values[0]*(1.0-fractional)+values[3]*fractional;
         let v: F64=values[1]*(1.0-fractional)+values[4]*fractional;
         return u+(v-u)*biasFraction;
     }
     fn tube_evaluate(curves: &Buffer<F64>, typ: USize, topology: USize, x: F64, bias: F64) -> F64 {
         if typ==0 {return x;}
-        if topology==0 {return tube_lookup(curves,typ,x,bias);}
-        return 0.5*(tube_lookup(curves,typ,x,bias)-tube_lookup(curves,typ,-x,bias));
+        // Both halves of a push-pull stage share the bias and gain. Compute
+        // their two positions independently to preserve rounding at LUT knots.
+        let offset: F64=min_f(x,-2.5,2.5)*(2048.0/5.0);
+        let mut base: USize=(typ-1)*6147;
+        let mut fraction: F64=bias+1.0;
+        if fraction>=1.0 {base=base+1;fraction=fraction-1.0;}
+        let positive: F64=tube_lookup(curves,base,1024.0+offset,fraction);
+        if topology==0 {return positive;}
+        return 0.5*(positive-tube_lookup(curves,base,1024.0-offset,fraction));
+    }
+    // A knob returned to zero can otherwise leave a denormal IIR tail running
+    // millions of times a second. Only clear internal state far below F32 range.
+    fn flush_tail(x: F64) -> F64 {
+        if abs(x)<1.0e-100 {return 0.0;}
+        return x;
+    }
+    fn tube_flush_tails(t: &mut Tube) -> Unit {
+        for ch in 0..2 {
+            t.channels[ch].bias=flush_tail(t.channels[ch].bias);
+            t.channels[ch].sag=flush_tail(t.channels[ch].sag);
+            t.channels[ch].wet=flush_tail(t.channels[ch].wet);
+            t.channels[ch].envelope=flush_tail(t.channels[ch].envelope);
+        }
     }
     fn tube_process_state(curves: &Buffer<F64>, state: &mut ValveChannel, params: &TubeParams, x: F64) -> F64 {
         if !is_finite(x) {return 0.0;}
@@ -329,30 +341,34 @@ native {
             band_blank_filter(),band_blank_filter(),band_blank_filter(),band_blank_filter(),
             band_blank_filter(),band_blank_filter()),250.0,3000.0,I32(0));
     }
-    fn band_coefficients(b: &mut Biquad, freq: F64, rate: F64, hp: Bool) -> Unit {
+    // Each LR4 crossover uses the same angle and denominator in all four
+    // sections. Changing the coefficients must preserve every delay state.
+    fn band_coefficients(filters: &mut Array<Biquad,8>, first: USize, freq: F64, rate: F64) -> Unit {
         let angle: F64=2.0*pi()*min_f(freq,10.0,0.45*rate)/rate;
         let c: F64=cos(angle);
-        let sn: F64=sin(angle);
-        let alpha: F64=sn/sqrt(2.0);
+        let alpha: F64=sin(angle)/sqrt(2.0);
         let inv: F64=1.0/(1.0+alpha);
-        if hp {
-            b.b0=(1.0+c)*0.5*inv;
-            b.b1=-(1.0+c)*inv;
-        } else {
-            b.b0=(1.0-c)*0.5*inv;
-            b.b1=(1.0-c)*inv;
+        let a1: F64= -2.0*c*inv;
+        let a2: F64=(1.0-alpha)*inv;
+        for i in 0..4 {
+            let k: USize=first+i;
+            if i>=2 {
+                filters[k].b0=(1.0+c)*0.5*inv;
+                filters[k].b1= -(1.0+c)*inv;
+            } else {
+                filters[k].b0=(1.0-c)*0.5*inv;
+                filters[k].b1=(1.0-c)*inv;
+            }
+            filters[k].b2=filters[k].b0;
+            filters[k].a1=a1;
+            filters[k].a2=a2;
         }
-        b.b2=b.b0;
-        b.a1=-2.0*c*inv;
-        b.a2=(1.0-alpha)*inv;
     }
     fn band_update_coeff(t: &mut ThreeBand, ch: USize) -> Unit {
-        for i in 0..2 {
-            band_coefficients(&mut t.channels[ch].filters[i],t.channels[ch].currentLower,t.rate,false);
-            band_coefficients(&mut t.channels[ch].filters[i+2],t.channels[ch].currentLower,t.rate,true);
-            band_coefficients(&mut t.channels[ch].filters[i+4],t.channels[ch].currentUpper,t.rate,false);
-            band_coefficients(&mut t.channels[ch].filters[i+6],t.channels[ch].currentUpper,t.rate,true);
-        }
+        let low: F64=t.channels[ch].currentLower;
+        let high: F64=t.channels[ch].currentUpper;
+        band_coefficients(&mut t.channels[ch].filters,0,low,t.rate);
+        band_coefficients(&mut t.channels[ch].filters,4,high,t.rate);
     }
     fn band_reset(t: &mut ThreeBand) -> Unit {
         for i in 0..3 {tube_reset(&mut t.stages[i]);}
@@ -412,20 +428,23 @@ native {
         t.wets[band]=min_f(wet,0.0,1.0);
         band_update_enabled(t);
     }
+    fn band_smooth(t: &mut ThreeBand, channel: USize) -> Unit {
+        if t.channels[channel].currentLower!=t.targetLower || t.channels[channel].currentUpper!=t.targetUpper {
+            t.channels[channel].currentLower=t.channels[channel].currentLower+
+                t.frequencySmoothing*(t.targetLower-t.channels[channel].currentLower);
+            t.channels[channel].currentUpper=t.channels[channel].currentUpper+
+                t.frequencySmoothing*(t.targetUpper-t.channels[channel].currentUpper);
+            if abs(t.channels[channel].currentLower-t.targetLower)<1.0e-7 {t.channels[channel].currentLower=t.targetLower;}
+            if abs(t.channels[channel].currentUpper-t.targetUpper)<1.0e-7 {t.channels[channel].currentUpper=t.targetUpper;}
+            band_update_coeff(t,channel);
+        }
+    }
     fn band_process(t: &mut ThreeBand, x: F64, channel: USize) -> F64 {
         if !is_finite(x) {return 0.0;}
         t.channels[channel].coefficientCounter=t.channels[channel].coefficientCounter-I32(1);
         if t.channels[channel].coefficientCounter<I32(0) {
             t.channels[channel].coefficientCounter=I32(63);
-            if t.channels[channel].currentLower!=t.targetLower || t.channels[channel].currentUpper!=t.targetUpper {
-                t.channels[channel].currentLower=t.channels[channel].currentLower+
-                    t.frequencySmoothing*(t.targetLower-t.channels[channel].currentLower);
-                t.channels[channel].currentUpper=t.channels[channel].currentUpper+
-                    t.frequencySmoothing*(t.targetUpper-t.channels[channel].currentUpper);
-                if abs(t.channels[channel].currentLower-t.targetLower)<1.0e-7 {t.channels[channel].currentLower=t.targetLower;}
-                if abs(t.channels[channel].currentUpper-t.targetUpper)<1.0e-7 {t.channels[channel].currentUpper=t.targetUpper;}
-                band_update_coeff(t,channel);
-            }
+            band_smooth(t,channel);
         }
         let mut low: F64=x;
         let mut rest: F64=x;
@@ -659,12 +678,12 @@ native {
         let history: Slice<F64>=slice(&f.history,start,count+f.size-2);
         let next: USize=dsp_polyphase_block_f64(&history,&f.taps,audio,0,1,f.size,0,2,count/2,false);
     }
-    fn fir_upsample_chunk(f: &mut Fir, input: &Array<F64,512>, output: &mut Array<F64,512>, count: USize) -> Unit {
+    fn fir_upsample_chunk(f: &mut Fir, audio: &mut Array<F64,512>, count: USize) -> Unit {
         let ec: USize=(f.size+1)/2;
-        for i in 0..count {fir_push(f,input[i]);}
+        for i in 0..count {fir_push(f,audio[i]);}
         let start: USize=f.index+f.capacity-count-ec+1;
         let history: Slice<F64>=slice(&f.history,start,count+ec-1);
-        let next: USize=dsp_polyphase_block_f64(&history,&f.taps,output,0,2,ec,0,1,count*2,false);
+        let next: USize=dsp_polyphase_block_f64(&history,&f.taps,audio,0,2,ec,0,1,count*2,false);
     }
     fn fir_downsample_chunk(f: &mut Fir, audio: &mut Array<F64,512>, count: USize) -> Unit {
         for i in 0..count {fir_push(f,audio[i]);}
@@ -794,23 +813,20 @@ native {
 
     // An eight-frame chunk advances the same independent channel states in
     // chronological order. Control values remain per original-rate frame.
-    fn channel_upsample_chunk(e: &mut Engine, front: &Array<FrontFrame,8>, high: &mut Array<F64,512>, frames: USize, ch: USize, fastTubes: Bool) -> USize {
+    fn upsample_stages(e: &mut Engine, high: &mut Array<F64,512>, samples: USize, ch: USize, first: USize, end: USize) -> USize {
+        let mut count: USize=samples;
+        for stage in first..end {
+            fir_upsample_chunk(&mut e.up[stage*2+ch],high,count);
+            count=count*2;
+        }
+        return count;
+    }
+    fn channel_upsample_chunk(e: &mut Engine, front: &Array<FrontFrame,8>, high: &mut Array<F64,512>, frames: USize, ch: USize, stages: USize) -> USize {
         for i in 0..frames {
             high[i]=front[i].left;
             if ch==1 {high[i]=front[i].right;}
         }
-        let mut count: USize=frames;
-        for stage in 0..e.depth+1 {
-            let base: USize=stage*2+ch;
-            let mut next: Array<F64,512>=zero<Array<F64,512>>();
-            fir_upsample_chunk(&mut e.up[base],high,&mut next,count);
-            for i in 0..count*2 {high[i]=next[i];}
-            count=count*2;
-            if fastTubes && stage==3 && e.tubeActive {
-                for i in 0..count {high[i]=apply_tube(e,high[i],ch);}
-            }
-        }
-        return count;
+        return upsample_stages(e,high,frames,ch,0,stages);
     }
     fn channel_nonlinear_chunk(e: &mut Engine, front: &Array<FrontFrame,8>, high: &mut Array<F64,512>, count: USize, frames: USize, ch: USize, applyTubes: Bool) -> Unit {
         let factor: USize=count/frames;
@@ -843,27 +859,31 @@ native {
     fn channel_chunk(e: &mut Engine, front: &Array<FrontFrame,8>, output: &mut Array<F64,8>, frames: USize, ch: USize) -> Unit {
         let fastTubes: Bool=e.tubeCpuMode==1 && e.depth>=4;
         let mut high: Array<F64,512>=zero<Array<F64,512>>();
-        let count: USize=channel_upsample_chunk(e,front,&mut high,frames,ch,fastTubes);
+        let end: USize=e.depth+1;
+        let mut stages: USize=end;
+        if fastTubes && e.tubeActive {stages=4;}
+        let mut count: USize=channel_upsample_chunk(e,front,&mut high,frames,ch,stages);
+        if stages<end {
+            for i in 0..count {high[i]=apply_tube(e,high[i],ch);}
+            count=upsample_stages(e,&mut high,count,ch,stages,end);
+        }
         let applyTubes: Bool=e.tubeActive && !fastTubes;
         channel_nonlinear_chunk(e,front,&mut high,count,frames,ch,applyTubes);
         channel_downsample_chunk(e,&mut high,output,count,frames,ch);
     }
 
-    // Both channels must be on the same settled crossover. The original
-    // sample path handles every coefficient/routing transition and Fast Tubes.
+    // A stereo bank can follow moving crossovers while both filter clocks agree.
     fn can_batch_bands(e: &Engine) -> Bool {
-        if !e.tubeActive || e.tubeRouting!=1 || e.tubeRouteBlend[0]!=1.0 || e.tubeRouteBlend[1]!=1.0 {return false;}
-        if e.tubeCpuMode==1 && e.depth>=4 {return false;}
+        if !e.tubeActive || e.tubeRouting!=1 {return false;}
         if !e.threeBand.anyActive || e.depth<3 {return false;}
-        for ch in 0..2 {
-            if e.threeBand.channels[ch].currentLower!=e.threeBand.targetLower ||
-               e.threeBand.channels[ch].currentUpper!=e.threeBand.targetUpper {return false;}
-        }
-        return true;
+        let a: &BandChannel=&e.threeBand.channels[0];
+        let b: &BandChannel=&e.threeBand.channels[1];
+        return a.currentLower==b.currentLower && a.currentUpper==b.currentUpper &&
+            a.coefficientCounter==b.coefficientCounter;
     }
     // Pack the two cascaded sections once per inner block. The bank primitive
     // uses SSE2 for two F64 channels, retaining z1/z2 in vector registers.
-    fn band_pair_cascade(t: &mut ThreeBand, audio: &mut Array<F64,1024>, frames: USize, first: USize) -> Unit {
+    fn band_pair_cascade(t: &mut ThreeBand, audio: &mut Array<F64,1024>, start: USize, frames: USize, first: USize) -> Unit {
         let mut state: Array<F64,8>=zero<Array<F64,8>>();
         let mut coeff: Array<F64,10>=zero<Array<F64,10>>();
         for i in 0..2 {
@@ -875,7 +895,8 @@ native {
                 state[i*4+ch+2]=t.channels[ch].filters[f].z2;
             }
         }
-        dsp_biquad_bank_f64(audio,&mut state,&coeff,frames,2,2,false);
+        let mut block: MutSlice<F64>=mut_slice(audio,start*2,frames*2);
+        dsp_biquad_bank_f64(&mut block,&mut state,&coeff,frames,2,2,false);
         for i in 0..2 {
             let f: USize=first+i;
             for ch in 0..2 {
@@ -888,11 +909,25 @@ native {
             }
         }
     }
+    fn band_fade_in(e: &mut Engine, dry: &Array<F64,1024>, wet: &mut Array<F64,512>, count: USize, ch: USize) -> Unit {
+        let mut weight: F64=e.tubeRouteBlend[ch];
+        for i in 0..count {
+            weight=min_f(weight+e.tubeRouteStep,0.0,1.0);
+            if weight==1.0 {break;}
+            let one: F64=tube_process(&mut e.tube,dry[2*i+ch],ch);
+            wet[i]=one+weight*(wet[i]-one);
+        }
+        e.tubeRouteBlend[ch]=weight;
+    }
     fn channel_pair_chunk(e: &mut Engine, front: &Array<FrontFrame,8>, wetL: &mut Array<F64,8>, wetR: &mut Array<F64,8>, frames: USize) -> Unit {
         let mut left: Array<F64,512>=zero<Array<F64,512>>();
         let mut right: Array<F64,512>=zero<Array<F64,512>>();
-        let count: USize=channel_upsample_chunk(e,front,&mut left,frames,0,false);
-        let other: USize=channel_upsample_chunk(e,front,&mut right,frames,1,false);
+        // Fast Tubes splits at 16x. Resume the remaining FIR stages before DAC coloration.
+        let end: USize=e.depth+1;
+        let mut stages: USize=end;
+        if e.tubeCpuMode==1 && e.depth>=4 {stages=4;}
+        let mut count: USize=channel_upsample_chunk(e,front,&mut left,frames,0,stages);
+        let mut other: USize=channel_upsample_chunk(e,front,&mut right,frames,1,stages);
         let mut valid: Bool=count==other;
         for i in 0..count {
             if !is_finite(left[i]) || !is_finite(right[i]) {valid=false;}
@@ -905,15 +940,35 @@ native {
                 low[2*i]=left[i];low[2*i+1]=right[i];
                 mid[2*i]=left[i];mid[2*i+1]=right[i];
             }
-            band_pair_cascade(&mut e.threeBand,&mut low,count,0);
-            band_pair_cascade(&mut e.threeBand,&mut mid,count,2);
-            for i in 0..count*2 {high[i]=mid[i];}
-            band_pair_cascade(&mut e.threeBand,&mut mid,count,4);
-            band_pair_cascade(&mut e.threeBand,&mut high,count,6);
-            for ch in 0..2 {
-                let counter: I32=e.threeBand.channels[ch].coefficientCounter-cast<I32>(count%64);
-                e.threeBand.channels[ch].coefficientCounter=counter;
-                if counter<I32(0) {e.threeBand.channels[ch].coefficientCounter=counter+I32(64);}
+            // Update coefficients before exactly the same samples as band_process,
+            // even when a host splits an automation gesture between two blocks.
+            let mut start: USize=0;
+            let mut until: USize=cast<USize>(e.threeBand.channels[0].coefficientCounter);
+            while start<count {
+                let mut span: USize=count-start;
+                if e.threeBand.channels[0].currentLower!=e.threeBand.targetLower ||
+                   e.threeBand.channels[0].currentUpper!=e.threeBand.targetUpper {
+                    if until==0 {
+                        band_smooth(&mut e.threeBand,0);
+                        band_smooth(&mut e.threeBand,1);
+                        until=64;
+                    }
+                    if span>until {span=until;}
+                }
+                band_pair_cascade(&mut e.threeBand,&mut low,start,span,0);
+                band_pair_cascade(&mut e.threeBand,&mut mid,start,span,2);
+                for i in start*2..(start+span)*2 {high[i]=mid[i];}
+                band_pair_cascade(&mut e.threeBand,&mut mid,start,span,4);
+                band_pair_cascade(&mut e.threeBand,&mut high,start,span,6);
+                until=(until+64-span%64)%64;
+                start=start+span;
+            }
+            for ch in 0..2 {e.threeBand.channels[ch].coefficientCounter=cast<I32>(until);}
+            // Preserve the single-stage side only during the routing fade.
+            let fading: Bool=e.tubeRouteBlend[0]<1.0 || e.tubeRouteBlend[1]<1.0;
+            let mut dry: Array<F64,1024>=zero<Array<F64,1024>>();
+            if fading {
+                for i in 0..count {dry[2*i]=left[i];dry[2*i+1]=right[i];}
             }
             band_tube_chunk(&mut e.threeBand.stages[0],&low,&mut left,&mut right,count);
             band_tube_chunk(&mut e.threeBand.stages[1],&mid,&mut left,&mut right,count);
@@ -925,9 +980,20 @@ native {
                 if is_finite(yl) {left[i]=min_f(yl,-32.0,32.0);}
                 if is_finite(yr) {right[i]=min_f(yr,-32.0,32.0);}
             }
+            if fading {
+                band_fade_in(e,&dry,&mut left,count,0);
+                band_fade_in(e,&dry,&mut right,count,1);
+            }
+        } else {
+            for i in 0..count {left[i]=apply_tube(e,left[i],0);}
+            for i in 0..other {right[i]=apply_tube(e,right[i],1);}
         }
-        channel_nonlinear_chunk(e,front,&mut left,count,frames,0,!valid);
-        channel_nonlinear_chunk(e,front,&mut right,other,frames,1,!valid);
+        if stages<end {
+            count=upsample_stages(e,&mut left,count,0,stages,end);
+            other=upsample_stages(e,&mut right,other,1,stages,end);
+        }
+        channel_nonlinear_chunk(e,front,&mut left,count,frames,0,false);
+        channel_nonlinear_chunk(e,front,&mut right,other,frames,1,false);
         channel_downsample_chunk(e,&mut left,wetL,count,frames,0);
         channel_downsample_chunk(e,&mut right,wetR,other,frames,1);
     }
@@ -1089,8 +1155,9 @@ native {
         noise_shift(&mut p.errors,order,err);
         if q <= -1.0 || q >= 1.0 {return q;}
         let duty: F64 = (q+1.0)*(0.5*cast<F64>(p.elements));
-        let full: USize = dsp_small_index(trunc(duty));
-        let fraction: F64 = duty-cast<F64>(full);
+        let integral: F64 = trunc(duty);
+        let full: USize = dsp_small_index(integral);
+        let fraction: F64 = duty-integral;
         let base: USize = p.position;
         let sum: F64 = p.prefixes[base*11+full]+fraction*p.gains[base*10+full];
         p.position=(p.position+1)%p.elements;
@@ -1148,9 +1215,10 @@ native {
         let q: F64=dac_shaped(d,signal,1.0/1048576.0);
         if d.mode==2 || q<=-1.0 || q>=1.0 {return q;}
         let duty: F64=(q+1.0)*5.0;
-        let mut full: USize=dsp_small_index(trunc(duty));
-        if full>9 {full=9;}
-        let fraction: F64=duty-cast<F64>(full);
+        let mut integral: F64=trunc(duty);
+        if integral>9.0 {integral=9.0;}
+        let full: USize=dsp_small_index(integral);
+        let fraction: F64=duty-integral;
         let origin: USize=d.rotation;
         let gainError: F64=d.prefixes[origin*11+full]+fraction*d.gains[origin*10+full];
         d.rotation=(d.rotation+1)%10;
@@ -1158,7 +1226,7 @@ native {
     }
     fn color_sample(x: F64,amount: F64) -> F64 {
         let drive: F64=0.6*amount;
-        if drive<=1.0e-8 {return x;}
+        if drive<=1.0e-8 || abs(x)<1.0e-90 {return x;}
         let z: F64=drive*x;
         if abs(z)>2.0 {
             if z>20.0 {return 1.0/drive;}
@@ -1171,7 +1239,7 @@ native {
         return z*num/(den*drive);
     }
     fn pulse_color(x: F64,strength: F64,model: USize) -> F64 {
-        if model==0 || strength<=0.0 {return x;}
+        if model==0 || strength<=0.0 || abs(x)<1.0e-90 {return x;}
         let s: F64=min_f(strength,0.0,1.0);
         let bounded: F64=min_f(x,-2.0,2.0);
         let sq: F64=bounded*bounded;
@@ -1362,10 +1430,21 @@ native {
         let mut offset: USize=0;
         while offset<frames {
             let mut batch: USize=1;
-            if !wantFast && !(*e).foldedHistoryActive && (*e).legacyRunning && !(*e).transitioning && (*e).depth>=3 {
+            if !wantFast && !(*e).foldedHistoryActive && (*e).legacyRunning && (*e).depth>=3 {
                 batch=frames-offset;
                 if batch>8 {batch=8;}
+                if (*e).transitioning {
+                    let remaining: USize=128-(*e).transitionCounter%128;
+                    if batch>remaining {batch=remaining;}
+                }
             }
+            if (*e).tubeActive {
+                tube_flush_tails(&mut (*e).tube);
+                for band in 0..3 {tube_flush_tails(&mut (*e).threeBand.stages[band]);}
+            }
+            (*e).crossCurrent=flush_tail((*e).crossCurrent);
+            (*e).pulseColorCurrent=flush_tail((*e).pulseColorCurrent);
+            (*e).characterCurrent=flush_tail((*e).characterCurrent);
             let mut front: Array<FrontFrame,8>=zero<Array<FrontFrame,8>>();
             for j in 0..batch {
                 let i: USize=offset+j;

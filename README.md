@@ -7,7 +7,7 @@
 [![Language](https://img.shields.io/badge/Language-DLM-168dba?style=flat-square)](https://github.com/AntonKryzhan/DLM)
 ![Format](https://img.shields.io/badge/Format-VST3%20x64-444d56?style=flat-square)
 ![DSP](https://img.shields.io/badge/DSP-2%C3%97--64%C3%97%20oversampling-168dba?style=flat-square)
-![Version](https://img.shields.io/badge/Version-0.1.5-444d56?style=flat-square)
+![Version](https://img.shields.io/badge/Version-0.1.6-444d56?style=flat-square)
 
 [Downloads](https://github.com/AntonKryzhan/ACHORD/releases) · [DLM compiler](https://github.com/AntonKryzhan/DLM) · [Build from source](#build-on-windows) · [Русский](README-RU.md)
 
@@ -71,10 +71,10 @@ Open [GitHub Releases](https://github.com/AntonKryzhan/ACHORD/releases) and sele
 
 | Release asset | Use |
 | --- | --- |
-| `ACHORD-v0.1.5-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
-| `ACHORD-v0.1.5-windows-x86_64.zip` | Universal portable VST3 bundle. |
-| `ACHORD-v0.1.5-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
-| `SHA256SUMS-v0.1.5.txt` | SHA-256 integrity verification of the three assets. |
+| `ACHORD-v0.1.6-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
+| `ACHORD-v0.1.6-windows-x86_64.zip` | Universal portable VST3 bundle. |
+| `ACHORD-v0.1.6-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
+| `SHA256SUMS-v0.1.6.txt` | SHA-256 integrity verification of the three assets. |
 
 The `.exe` is an **installer**, not a standalone player. It installs the universal plugin into `C:\Program Files\Common Files\VST3\ACHORD.vst3`. For a portable ZIP, extract the complete `ACHORD.vst3` folder into your host's VST3 directory, retaining its structure:
 
@@ -165,7 +165,7 @@ sh ./build-linux.sh
 bash ./BUILD-VST3-LINUX.sh
 python3 tests/vst3/test_factory_preset.py dist/vst3-linux/ACHORD.vst3/Contents/x86_64-linux/ACHORD.so
 python3 tests/test_port.py
-python3 tests/test_realtime_chunk.py --library dist/linux-x86_64/libchordlive.so
+python3 tests/test_realtime_chunk.py --library dist/linux-x86_64/libchordlive.so --check-decay
 ```
 
 The Linux SDK may require the glibc version of the machine that built it; build DLM from source for an older distribution if necessary.
