@@ -494,11 +494,12 @@ native {
         if page==U32(4) && index==9 { return Control(38,451,288,60,1); }
         if page==U32(4) && index==3 { return Control(368,451,288,60,1); }
         if page==U32(4) && index==8 { return Control(698,451,288,60,1); }
-        if page==U32(3) && index==54 { return Control(38,147,223,60,4); }
-        if page==U32(3) && index==55 { return Control(279,147,223,60,4); }
-        if page==U32(3) && index==56 { return Control(520,147,223,60,4); }
-        if page==U32(3) && index==57 { return Control(761,147,223,60,4); }
+        if page==U32(3) && index==54 { return Control(38,159,172,60,4); }
+        if page==U32(3) && index==55 { return Control(224,159,172,60,4); }
+        if page==U32(3) && index==56 { return Control(410,159,172,60,4); }
+        if page==U32(3) && index==57 { return Control(596,159,172,60,4); }
         if page==U32(3) && index==58 { return Control(745,548,240,40,4); }
+        if page==U32(3) && index==59 { return Control(782,159,202,60,4); }
         return Control(0,0,0,0,0);
     }
     fn choice_text(index: USize, value: F64) -> Utf8 {
@@ -664,6 +665,7 @@ native {
         if index==56 { return "Save preset..."; }
         if index==57 { return "Load preset..."; }
         if index==58 { return "Analyze valves"; }
+        if index==59 { return "Reset to default"; }
         if index==22 { return "Valve Type"; }
         if index==23 { return "Output Topology"; }
         if index==24 { return "Drive"; }
@@ -727,8 +729,8 @@ native {
     fn vu_step(n: &mut Needle, rms: F64, dt: F64) -> Bool {
         let target: F64=sqrt(unit_level(rms*2.51188643150958));
         let old: F64=n.position;
-        let mut rate: F64=26.0;
-        if target<old { rate=17.0; }
+        // The same damping on both strokes keeps the velocity continuous through accents.
+        let rate: F64=31.0;
         // Exact critically damped spring step, independent of the UI timer cadence.
         let error: F64=old-target;
         let travel: F64=(n.velocity+rate*error)*dt;
@@ -958,7 +960,7 @@ native {
             if page==U32(3) {
                 panel(scene,18,84,988,222,"PRESETS");
                 add_text(scene,38,120,13,U64(927289087),"ACHORD settings / .chordpreset");
-                let mut msg: Utf8="Save or load all settings, including Soundstage.";
+                let mut msg: Utf8="";
                 if status==U32(1) { msg="Preset saved."; }
                 if status==U32(2) { msg="Preset loaded."; }
                 if status==U32(3) { msg="Preset save failed."; }
@@ -966,8 +968,8 @@ native {
                 if status==U32(5) { msg="Exact: +12 dB output; clipping possible."; }
                 if status==U32(6) { msg="Safer: auto match and -1 dB peak ceiling."; }
                 if status==U32(7) { msg="File dialog failed."; }
-                add_text(scene,38,228,16,U64(422262527),msg);
-                add_text(scene,38,265,13,U64(927289087),"Original JUCE presets and DLM Soundstage settings are supported.");
+                if status==U32(8) { msg="Default settings restored."; }
+                if status!=U32(0) { add_text(scene,38,247,16,U64(422262527),msg); }
                 panel(scene,18,320,988,205,"OUTPUT");
                 panel(scene,18,540,988,160,"VALVE HARMONICS (dBc) / OFFLINE");
             }
@@ -984,7 +986,7 @@ native {
                 add_text(scene,38,604,13,U64(927289087),"HF Tone follows the selected Filter.");
             }
         }
-        for i in 0..59 {
+        for i in 0..60 {
             let c: Control=layout(page,i);
             if c.kind!=0 {
                 let mut value: F64=0.0;
@@ -1055,21 +1057,21 @@ native {
         if tab2 { ink2=U64(3824680959); }
         metal_button(scene,510,12,100,42,7,tab2,26);
         add_text(scene,524,26,13,ink2,"3-BAND");
-        let tab3: Bool=page==U32(3);
-        let mut ink3: U64=U64(607403775);
-        if tab3 { ink3=U64(3824680959); }
-        metal_button(scene,618,12,100,42,7,tab3,41);
-        add_text(scene,632,26,13,ink3,"OUTPUT");
         let tab4: Bool=page==U32(4);
         let mut ink4: U64=U64(607403775);
         if tab4 { ink4=U64(3824680959); }
-        metal_button(scene,726,12,100,42,7,tab4,47);
-        add_text(scene,740,26,13,ink4,"COLOR");
+        metal_button(scene,618,12,100,42,7,tab4,47);
+        add_text(scene,632,26,13,ink4,"COLOR");
         let tab1: Bool=page==U32(1);
         let mut ink1: U64=U64(607403775);
         if tab1 { ink1=U64(3824680959); }
-        metal_button(scene,834,12,172,42,7,tab1,52);
-        add_text(scene,848,26,13,ink1,"SOUNDSTAGE");
+        metal_button(scene,726,12,172,42,7,tab1,52);
+        add_text(scene,740,26,13,ink1,"SOUNDSTAGE");
+        let tab3: Bool=page==U32(3);
+        let mut ink3: U64=U64(607403775);
+        if tab3 { ink3=U64(3824680959); }
+        metal_button(scene,906,12,100,42,7,tab3,41);
+        add_text(scene,920,26,13,ink3,"OUTPUT");
         if page==U32(1) { ui_spatial(scene,input,false); }
         else { draw_dsp(scene,input,page,status,false); }
         metal_gradient(scene,0,712,1024,24,0,U64(1011438335),U64(404826623));
@@ -1134,9 +1136,9 @@ native {
         if v<12 || v>=54 { return -1; }
         if u>=402 && u<502 { return 0; }
         if u>=510 && u<610 { return 2; }
-        if u>=618 && u<718 { return 3; }
-        if u>=726 && u<826 { return 4; }
-        if u>=834 && u<1006 { return 1; }
+        if u>=618 && u<718 { return 4; }
+        if u>=726 && u<898 { return 1; }
+        if u>=906 && u<1006 { return 3; }
         return -1;
     }
     export fn live_ui_page_hit(page: U32, x: USize, y: USize, width: USize, height: USize) -> I32 {
@@ -1144,7 +1146,7 @@ native {
         let u: USize=x*1024/width;
         let v: USize=y*1024/width;
         if page!=U32(1) {
-            for i in 0..59 {
+            for i in 0..60 {
                 let c: Control=layout(page,i);
                 if c.kind!=0 && u>=c.x && u<c.x+c.w && v>=c.y && v<c.y+c.h {
                     if c.kind==5 && (v<c.y+26 || v>=c.y+60) { return -1; }

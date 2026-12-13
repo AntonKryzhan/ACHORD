@@ -33,7 +33,7 @@ for name, result, args in (
     f = getattr(u, name)
     f.restype, f.argtypes = result, args
 
-# Pure layout tests for the new MAIN, 3-BAND, OUTPUT, COLOR and Soundstage tabs.
+# Pure layout tests for the MAIN, 3-BAND, COLOR, SOUNDSTAGE and OUTPUT tabs.
 assert u.live_ui_hit(38, 160, 1024, 736) == 2
 assert u.live_ui_hit(145, 364, 1024, 736) == 4
 for index, x0 in enumerate((146, 273, 751, 869), 4):
@@ -45,16 +45,20 @@ assert not u.live_ui_meter_tick(None, 0.1, 0.2, 0.016)
 assert u.live_ui_hit(0, 0, 1024, 736) == -1
 assert u.live_ui_page_hit(2, 90, 333, 1024, 736) == 22
 assert u.live_ui_page_hit(2, 900, 620, 1024, 736) == 39
-assert u.live_ui_page_hit(3, 550, 180, 1024, 736) == 56
-assert u.live_ui_page_hit(3, 800, 180, 1024, 736) == 57
+for index, x0 in zip((54, 55, 56, 57, 59), (124, 310, 496, 682, 882)):
+    assert u.live_ui_page_hit(3, x0, 188, 1024, 736) == index
+    assert u.live_ui_page_hit(3, x0//2, 94, 512, 368) == index
+assert u.live_ui_page_hit(3, 775, 188, 1024, 736) == -1
 assert u.live_ui_page_hit(3, 800, 565, 1024, 736) == 58
 assert u.live_ui_page_hit(3, 55, 390, 1024, 736) == 41
 assert u.live_ui_page_hit(4, 145, 195, 1024, 736) == 44
 assert u.live_ui_tab_at(220, 18, 512, 368) == 0
 assert u.live_ui_tab_at(280, 18, 512, 368) == 2
-assert u.live_ui_tab_at(330, 18, 512, 368) == 3
-assert u.live_ui_tab_at(380, 18, 512, 368) == 4
-assert u.live_ui_tab_at(453, 18, 512, 368) == 1
+assert u.live_ui_tab_at(330, 18, 512, 368) == 4
+assert u.live_ui_tab_at(380, 18, 512, 368) == 1
+assert u.live_ui_tab_at(448, 18, 512, 368) == 1
+assert u.live_ui_tab_at(450, 18, 512, 368) == -1
+assert u.live_ui_tab_at(453, 18, 512, 368) == 3
 assert u.live_ui_tab_at(600, 18, 512, 368) == -1
 assert u.live_ui_page_hit(1, 960, 118, 1024, 736) == 48
 assert u.live_ui_page_hit(1, 700, 328, 1024, 736) == 50

@@ -49,9 +49,9 @@
   <PARAM id="hfTone" value="5.000000000"/>
   <PARAM id="pulseColor" value="100.000000000"/>
   <PARAM id="spatialEnabled" value="1.000000000"/>
-  <PARAM id="spatialAmount" value="100.000000000"/>
-  <PARAM id="spatialWidth" value="88.750000000"/>
-  <PARAM id="spatialDepth" value="70.312500000"/>
-  <PARAM id="spatialDetail" value="50.312500000"/>
-  <PARAM id="spatialCenter" value="100.000000000"/>
+  <PARAM id="spatialAmount" value="50.000000000"/>
+  <PARAM id="spatialWidth" value="60.000000000"/>
+  <PARAM id="spatialDepth" value="70.000000000"/>
+  <PARAM id="spatialDetail" value="100.000000000"/>
+  <PARAM id="spatialCenter" value="50.000000000"/>
 </CHORDlikeDSP>

@@ -18,29 +18,31 @@ ACHORD — независимый проект **Антона ([Anton Kryzhan](h
 
 | Вкладка | Назначение |
 | --- | --- |
-| **MAIN** | Oversampling 2×–64×, FIR-реконструкция, окрашивание DAC, Pulse Array, фазовые режимы, crossfeed и одноламповый тракт. В секции TONE две стрелки показывают выходные уровни L/R после усиления и лимитера. Калибровка 0 VU = −14 дБFS RMS. |
+| **MAIN** | Oversampling 2×–64×, FIR-реконструкция, окрашивание DAC, Pulse Array, фазовые режимы, crossfeed и одноламповый тракт. В секции TONE две стрелки показывают выходные уровни L/R после усиления и лимитера. Уровень измеряется каждые 5 мс, чтобы индикатор показывал короткие атаки и при большом буфере плеера. Калибровка 0 VU = −14 дБFS RMS. |
 | **3-BAND** | Независимые Low/Mid/High каскады, LR4-кроссоверы, шесть моделей ламп, SE/Push-Pull, Drive, Bias, Sag, Wet, Full Rate/Fast Tubes. |
-| **OUTPUT** | Уровень, автосогласование, lookahead peak limiter, пресеты и автономный анализ гармоник. |
 | **COLOR** | WTA Focus, Phase Motion, HF Tone, Pulse Color и выбор характера реконструкции. |
 | **SOUNDSTAGE** | Адаптивная ширина, межушные задержки, ранние и рассеянные отражения. Detail подчёркивает атаки и затухания в стереополе, Center Focus удерживает устойчивые источники в центре. |
+| **OUTPUT** | Уровень, автосогласование, lookahead peak limiter, пресеты и автономный анализ гармоник. |
 
-| 3-BAND | OUTPUT |
+| 3-BAND | COLOR |
 | :---: | :---: |
-| <img src="docs/screenshots/3-band.png" width="460" alt="ACHORD 3-BAND"> | <img src="docs/screenshots/output.png" width="460" alt="ACHORD OUTPUT"> |
-| **COLOR** | **SOUNDSTAGE** |
-| <img src="docs/screenshots/color.png" width="460" alt="ACHORD COLOR"> | <img src="docs/screenshots/soundstage.png" width="460" alt="ACHORD SOUNDSTAGE"> |
+| <img src="docs/screenshots/3-band.png" width="460" alt="ACHORD 3-BAND"> | <img src="docs/screenshots/color.png" width="460" alt="ACHORD COLOR"> |
+| **SOUNDSTAGE** | **OUTPUT** |
+| <img src="docs/screenshots/soundstage.png" width="460" alt="ACHORD SOUNDSTAGE"> | <img src="docs/screenshots/output.png" width="460" alt="ACHORD OUTPUT"> |
 
 Скриншоты получены из реально скомпилированного редактора DLM с заводским пресетом Default.
 
 ## Настройки по умолчанию
 
+Кнопка **OUTPUT → Reset to default** возвращает все 54 параметра текущего экземпляра к заводским значениям, включая настройки Live на вкладке SOUNDSTAGE. Сохранённые файлы пресетов остаются без изменений.
+
 Для более широкой сцены в наушниках загрузи [Soundstage Wide](presets/soundstage-wide.chordpreset) через OUTPUT. Пресет оставляет остальные настройки заводскими. Width меняет сцену от узкой до широкой, Depth смещает баланс от ранних отражений к рассеянным. Для сравнения с исходным звуком этой ступени опусти Amount до нуля.
 
-Все 54 заводских параметра встроены в исходники из [`default.chordpreset`](presets/default.chordpreset): Oversampling 64×, Fast Tubes 16×, трёхполосные лампы (12AX7/12AX7/6L6), Soundstage включён (ширина 88,75%, глубина 70,3125%, центр 100%), DAC 10-cell Array 11th (Mismatch 25%), выход −7,6 dB, limiter −1 dB. Прежний [`rock.chordpreset`](presets/rock.chordpreset) доступен отдельно. Пресеты и сохранённые проекты предыдущей версии совместимы: идентификаторы VST3, ID параметров и формат `.chordpreset` сохранены. Старые состояния без части параметров сохраняют прежние значения отсутствующих полей.
+Все 54 заводских параметра встроены в исходники из [`default.chordpreset`](presets/default.chordpreset). Установлены Oversampling 64×, Fast Tubes 16×, трёхполосные лампы (12AX7/12AX7/6L6), Soundstage включён (Live · Amount 50%, Width 60%, Depth 70%, Detail 100%, Center Focus 50%), DAC 10-cell Array 11th (Mismatch 25%), выход −7,6 dB, limiter −1 dB. Прежний [`rock.chordpreset`](presets/rock.chordpreset) доступен отдельно. Пресеты и сохранённые проекты предыдущей версии совместимы. Идентификаторы VST3, ID параметров и формат `.chordpreset` сохранены. Старые состояния без части параметров сохраняют прежние значения отсутствующих полей.
 
 ## Скачать и установить
 
-В [Releases](https://github.com/AntonKryzhan/ACHORD/releases) после успешной сборки доступны установщик `ACHORD-v0.1.4-windows-x86_64-Setup.exe`, универсальный ZIP и ZIP для x86-64-v3 (AVX2, FMA, BMI и остальные обязательные расширения v3). EXE — установщик, не аудиопроигрыватель. Для ручной установки скопируй **всю папку** `ACHORD.vst3` из ZIP в `C:\Program Files\Common Files\VST3\` и пересканируй плагины в хосте. DLM и GCC на компьютере слушателя не нужны. Удали прежний CHORD-like LIVE из путей сканирования, чтобы не было дублирующихся VST3 ID. Файлы установщика не подписаны цифровой подписью.
+В [Releases](https://github.com/AntonKryzhan/ACHORD/releases) после успешной сборки доступны установщик `ACHORD-v0.1.5-windows-x86_64-Setup.exe`, универсальный ZIP и ZIP для x86-64-v3 (AVX2, FMA, BMI и остальные обязательные расширения v3). EXE — установщик, не аудиопроигрыватель. Для ручной установки скопируй **всю папку** `ACHORD.vst3` из ZIP в `C:\Program Files\Common Files\VST3\` и пересканируй плагины в хосте. DLM и GCC на компьютере слушателя не нужны. Удали прежний CHORD-like LIVE из путей сканирования, чтобы не было дублирующихся VST3 ID. Файлы установщика не подписаны цифровой подписью.
 
 ## Архитектура
 
@@ -73,6 +75,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release-windows.
 
 Anton Kryzhan, автор ACHORD и языка DLM. [Репозиторий языка](https://github.com/AntonKryzhan/DLM). © 2026 Anton Kryzhan. Отдельная лицензия распространения исходного кода ACHORD пока не объявлена.
 
-### Отрисовка GUI (v0.1.4)
+### Отрисовка GUI (v0.1.5)
 
 DLM хранит статический список графических команд; нативный кэш использует тот же программный растеризатор DLM и пересчитывает только изменившиеся области. Таймер Win32 — 16 мс. `tools/prepare_editor.py` подключает адаптер к сгенерированному C-коду закреплённой версии SDK. При смене вкладки или размеров кэш пересоздаётся; предусмотрен исходный путь отрисовки. Каждая из 24 ручек и каждый из 9 фейдеров получили свой оттенок по мотивам палитры Hugo 2. С ростом значения ярче становятся и сама шкала, и ореол на металле. Параметры, пресеты и обработка звука сохранены.

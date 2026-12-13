@@ -109,9 +109,10 @@ def relative_change(a,b):
 def side_level(x,start,end=None):
     return rms([.5*(l-r) for l,r in zip(x[0][start:end],x[1][start:end])])
 
-factory=[True,1,.8875,.703125,.503125,1]
+# Keep the original full-strength sweep independent of the Live blend.
+factory=[True,.5,.6,.7,1,.5]
 def ends(x,y,index):
-    args=factory.copy()
+    args=[True,1,.8875,.703125,.503125,1]
     args[index]=0
     low=render(sr,x,y,args)
     args[index]=1
@@ -126,6 +127,15 @@ for i in range(n):
     bed=.032*math.cos(2*math.pi*557*t)
     music_l.append(lead+bed+.22*key)
     music_r.append(lead+.08*bed+key)
+# At moderate levels Live is the midpoint between dry and fully processed.
+dry=render(sr,music_l,music_r,off)
+live=render(sr,music_l,music_r,factory)
+full=render(sr,music_l,music_r,[True,1]+factory[2:])
+assert relative_change(live,dry)>.05
+for a,b,c in zip(dry,live,full):
+    assert max(abs(x+z-2*y) for x,y,z in zip(a,b,c))<1e-6
+print('PASS Live: 50% blend, 60% width, 70% depth, 100% detail, 50% center')
+
 for index,name in enumerate(('Amount','Width','Depth','Detail','Focus'),1):
     a,b=ends(music_l,music_r,index)
     change=relative_change(a,b)

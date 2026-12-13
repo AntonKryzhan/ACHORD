@@ -7,7 +7,7 @@
 [![Language](https://img.shields.io/badge/Language-DLM-168dba?style=flat-square)](https://github.com/AntonKryzhan/DLM)
 ![Format](https://img.shields.io/badge/Format-VST3%20x64-444d56?style=flat-square)
 ![DSP](https://img.shields.io/badge/DSP-2%C3%97--64%C3%97%20oversampling-168dba?style=flat-square)
-![Version](https://img.shields.io/badge/Version-0.1.4-444d56?style=flat-square)
+![Version](https://img.shields.io/badge/Version-0.1.5-444d56?style=flat-square)
 
 [Downloads](https://github.com/AntonKryzhan/ACHORD/releases) · [DLM compiler](https://github.com/AntonKryzhan/DLM) · [Build from source](#build-on-windows) · [Русский](README-RU.md)
 
@@ -27,11 +27,11 @@ ACHORD is a software effect, not a physical DAC, circuit-level hardware emulator
 
 ## Five integrated pages
 
-| 3-BAND — independent valve processing | OUTPUT — level, limiter and analysis |
+| 3-BAND — independent valve processing | COLOR — creative reconstruction |
 | :---: | :---: |
-| <img src="docs/screenshots/3-band.png" alt="Three-band valve controls and crossovers" width="460"> | <img src="docs/screenshots/output.png" alt="Output stage, presets and harmonic analyzer" width="460"> |
-| **COLOR — creative reconstruction** | **SOUNDSTAGE — spatial processing** |
-| <img src="docs/screenshots/color.png" alt="Reconstruction and DAC voicing controls" width="460"> | <img src="docs/screenshots/soundstage.png" alt="Binaural soundstage controls" width="460"> |
+| <img src="docs/screenshots/3-band.png" alt="Three-band valve controls and crossovers" width="460"> | <img src="docs/screenshots/color.png" alt="Reconstruction and DAC voicing controls" width="460"> |
+| **SOUNDSTAGE — spatial processing** | **OUTPUT — level, limiter and analysis** |
+| <img src="docs/screenshots/soundstage.png" alt="Binaural soundstage controls" width="460"> | <img src="docs/screenshots/output.png" alt="Output stage, presets and harmonic analyzer" width="460"> |
 
 ### Processing capabilities
 
@@ -42,12 +42,12 @@ ACHORD is a software effect, not a physical DAC, circuit-level hardware emulator
 | **Valve modeling** | Six Koren-derived valve models: 12AX7, 12AU7, 6DJ8, 6L6, 6550 and KT88. Drive, bias, sag, wet mix; single-ended and balanced push-pull; independently adjustable low, mid and high bands. |
 | **Soundstage** | Adaptive stereo width, synthetic ear delays, directional reflections and a finite diffuse field. Detail follows attacks, quiet overtones and phrase dynamics. Center Focus protects stable central sources. |
 | **Output** | Dry/wet, gain, automatic level matching, four-phase interpolated peak estimator and lookahead limiting; offline valve harmonic analysis (H2–H10, THD). |
-| **Stereo VU meters** | MAIN → TONE shows the final left and right output levels after gain and limiting. The illuminated scales use 0 VU = −14 dBFS RMS. |
+| **Stereo VU meters** | MAIN → TONE shows the final left and right output levels after gain and limiting. The meters track the audio in 5 ms steps so short accents survive large host buffers. The illuminated scales use 0 VU = −14 dBFS RMS. |
 | **Host integration** | Stereo F32 VST3 input/output with F64 internal computation, 54 automation parameters, 173-sample reported latency and compatible binary/XML preset state. |
 
 ## Factory sound — Default
 
-A new plugin instance starts with the author's [Default preset](presets/default.chordpreset), not a neutral demonstration configuration. All 54 parameter defaults (including historical profile/custom-taps metadata retained for state compatibility) are compiled into the VST3 parameter table; loading the preset file at startup is not required.
+A new plugin instance starts with the author's [Default preset](presets/default.chordpreset). All 54 parameter defaults (including historical profile/custom-taps metadata retained for state compatibility) are compiled into the VST3 parameter table; loading the preset file at startup is not required.
 
 | Setting | Factory value |
 | --- | --- |
@@ -56,8 +56,10 @@ A new plugin instance starts with the author's [Default preset](presets/default.
 | DAC | 10-cell Array 11th, 25% element mismatch |
 | Low / Mid / High valve | 12AX7 SE / 12AX7 Push-Pull / 6L6 Push-Pull |
 | Crossovers | 408.223 Hz / 6467.147 Hz |
-| Soundstage | On, 100% amount; width 88.75%, depth 70.3125%, center 100% |
+| Soundstage | Live · On, Amount 50%, Width 60%, Depth 70%, Detail 100%, Center Focus 50% |
 | Output | −7.6 dB; automatic level match and limiter enabled, ceiling −1 dB |
+
+Use **OUTPUT → Reset to default** to restore all 54 factory settings, including the Live Soundstage values. This only changes the current instance. Saved preset files stay intact.
 
 For a more spacious headphone presentation, load [Soundstage Wide](presets/soundstage-wide.chordpreset) from OUTPUT. It keeps all non-spatial settings at their factory values. Width moves from narrow to wide. Depth shifts the balance towards later reflections. Detail changes the contrast of attacks and decays in the stereo field. Set Amount to zero to compare with the original signal at this stage.
 
@@ -69,10 +71,10 @@ Open [GitHub Releases](https://github.com/AntonKryzhan/ACHORD/releases) and sele
 
 | Release asset | Use |
 | --- | --- |
-| `ACHORD-v0.1.4-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
-| `ACHORD-v0.1.4-windows-x86_64.zip` | Universal portable VST3 bundle. |
-| `ACHORD-v0.1.4-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
-| `SHA256SUMS-v0.1.4.txt` | SHA-256 integrity verification of the three assets. |
+| `ACHORD-v0.1.5-windows-x86_64-Setup.exe` | Universal Windows x64 installer. Recommended for most users. |
+| `ACHORD-v0.1.5-windows-x86_64.zip` | Universal portable VST3 bundle. |
+| `ACHORD-v0.1.5-windows-x86_64-avx2.zip` | CPU-specific x86-64-v3 bundle (AVX2, FMA, BMI and other v3 features required). |
+| `SHA256SUMS-v0.1.5.txt` | SHA-256 integrity verification of the three assets. |
 
 The `.exe` is an **installer**, not a standalone player. It installs the universal plugin into `C:\Program Files\Common Files\VST3\ACHORD.vst3`. For a portable ZIP, extract the complete `ACHORD.vst3` folder into your host's VST3 directory, retaining its structure:
 

@@ -1,10 +1,8 @@
-# ACHORD v0.1.4 — Soundstage
+# ACHORD v0.1.5 — Live
 
-- Width now moves from a narrow image to a wide stage. The processor adapts to channel balance and existing stereo separation. Mono sources can also acquire spatial cues.
-- Depth blends early reflections with a seven-stage feed-forward diffuser. Center Focus keeps stable sounds anchored while the surrounding field responds to the music.
-- Detail tracks short attacks, quiet upper partials, decays and longer phrases. The processor works with the recorded signal. It cannot recover missing source information or reproduce a listener’s individual HRTF.
-- Load [Soundstage Wide](https://raw.githubusercontent.com/AntonKryzhan/ACHORD/v0.1.4/presets/soundstage-wide.chordpreset) via OUTPUT for a stronger effect. It uses factory settings outside Soundstage. Turn Soundstage off or set Amount to zero for a direct comparison.
-- Crossfeed and crossover filters now clear inaudible residuals to avoid CPU spikes when playback falls silent at high oversampling ratios.
-- Existing projects retain their settings. Enabled Soundstage processing now sounds different. Factory defaults, the editor, 54 automation parameters, VST3 IDs, preset formats and 173-sample latency are unchanged.
+- New instances start with Soundstage enabled, Amount 50%, Width 60%, Depth 70%, Detail 100% and Center Focus 50%.
+- OUTPUT is now the last tab, after SOUNDSTAGE. Ctrl+Tab follows the same order. The preset panel has a new **Reset to default** button and displays status messages only when needed.
+- Reset restores all 54 parameters for the current instance. Existing projects keep their stored settings until you change them. Your saved preset files stay intact.
+- MAIN → TONE follows left and right output levels in 5 ms steps. The needles follow short accents within large audio blocks and use smoother, consistent damping. Headphone or device buffering can still affect the timing you hear.
 
 Close the host before upgrading and rescan VST3 plugins. The universal installer and portable ZIP work without a separate DLM installation. The AVX2 ZIP requires an x86-64-v3 CPU. The Windows binaries are unsigned.

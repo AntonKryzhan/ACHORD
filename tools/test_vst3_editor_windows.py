@@ -139,7 +139,7 @@ def assert_painted(child, active_tab):
     try:
         background = gdi32.GetPixel(dc, 5, 80)
         assert background == 0x332c22, f'Editor background was not painted: {background:#010x}'
-        for tab in (402, 510, 618, 726, 834):
+        for tab in (402, 510, 618, 726, 906):
             pixel = gdi32.GetPixel(dc, tab + 25, 20)
             expected = 0x5d523e if tab == active_tab else 0xe1ddd8
             assert pixel == expected, f'Tab {tab} pixel {pixel:#010x}, expected {expected:#010x}'
@@ -161,13 +161,13 @@ def light_probes(tab):
     elif tab == 510:
         knobs = [(24+6*b+k,106+330*b+151*(k%2),500+126*(k//2)) for b in range(3) for k in range(4)]
         faders = [(20,532,167),(21,773,167)]
-    elif tab == 618:
+    elif tab == 906:
         knobs, faders = [], [(43,735,408)]
-    elif tab == 726:
+    elif tab == 618:
         knobs, faders = [(44+k,146+241*k,248) for k in range(4)], []
     else:
         knobs, faders = [], [(49+k,615,224+106*k) for k in range(5)]
-    radius = 58 if tab == 726 else 38
+    radius = 58 if tab == 618 else 38
     return ([(i,x-radius,y,x-radius-6,y) for i,x,y in knobs] +
             [(i,x+20,y,x+20,y-7) for i,x,y in faders])
 
@@ -286,6 +286,39 @@ def check_drag_latency(child, controller, index, x, y, tab, right=None):
     user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
 
 
+def check_reset(child):
+    # Exercise all parameters, including those hidden on the current page.
+    defaults, edits, refresh = {}, [], []
+    for index in range(54):
+        info = ParamInfo()
+        assert method(controller, 9, i32, i32, ptr)(controller, index, c.byref(info)) == 0
+        defaults[info.id] = info.default
+        assert method(controller, 15, i32, u32, c.c_double)(controller, info.id, float(info.default < .5)) == 0
+    assert list(defaults.values())[48:] == [1, .5, .6, .7, 1, .5]
+    ref = c.WINFUNCTYPE(u32, ptr)(lambda _: 1)
+    gesture = c.WINFUNCTYPE(i32, ptr, u32)(lambda _, key: 0)
+    edit = c.WINFUNCTYPE(i32, ptr, u32, c.c_double)(lambda _, k, v: edits.append((k,v)) or 0)
+    restart = c.WINFUNCTYPE(i32, ptr, i32)(lambda _, flags: refresh.append(flags) or 0)
+    table = (ptr*7)(*(c.cast(f, ptr) for f in (None, ref, ref, gesture, edit, gesture, restart)))
+    handler = (ptr*1)(c.cast(table, ptr))
+    attach = method(controller, 16, i32, ptr)
+    assert attach(controller, handler) == 0
+    try:
+        click(child, 956, 29)
+        wait_painted(child, 906)
+        click(child, 882, 188)
+        assert edits == list(defaults.items()) and refresh == [4], (edits, refresh)
+        for key, value in defaults.items():
+            assert method(controller, 14, c.c_double, u32)(controller, key) == value
+        click(child, 882, 188)
+        assert len(edits) == 54, 'second reset changed parameter values'
+        print('PASS: OUTPUT reset, 54 factory values, host edits, cache refresh and repeat click', flush=True)
+    finally:
+        assert attach(controller, None) == 0
+        click(child, 449, 29)
+        wait_painted(child, 402)
+
+
 def check_soundstage_edits(child, component, audio, setup, data):
     import math
     from accept_vst3_realtime import load_state
@@ -345,8 +378,8 @@ def check_soundstage_edits(child, component, audio, setup, data):
     attach = method(controller, 16, i32, ptr)
     assert attach(controller, handler) == 0
     try:
-        click(child, 917, 29)
-        wait_painted(child, 834)
+        click(child, 812, 29)
+        wait_painted(child, 726)
         for k, label in enumerate(('Amount', 'Width', 'Depth', 'Detail', 'Center Focus')):
             index = 49+k
             pair = []
@@ -464,15 +497,16 @@ try:
     assert user32.GetParent(child) == parent
     user32.ShowWindow(parent,5)
     wait_painted(child,402)
+    check_reset(child)
     check_output_meters(child)
     if '--open-only' in sys.argv:
         palette = set()
         check_lights(child, controller, 402, palette)
         check_drag_latency(child,controller,4,146,364,402)
         for x,tab,index,px,py,right in ((555,510,24,106,500,None),
-                                        (665,618,43,735,408,951),
-                                        (775,726,44,146,248,None),
-                                        (917,834,50,615,326,935)):
+                                        (665,618,44,146,248,None),
+                                        (812,726,50,615,326,935),
+                                        (956,906,43,735,408,951)):
             click(child,x,29)
             wait_painted(child,tab)
             check_lights(child, controller, tab, palette)
@@ -486,7 +520,7 @@ try:
         child = user32.GetWindow(parent,5)
         assert child
         user32.ShowWindow(parent,5)
-        wait_painted(child,834)
+        wait_painted(child,906)
         assert method(view,5,i32)(view) == 0
         print('PASS: Win32 VST3 GUI visible, five tabs rendered, drag latency checked, clean detach/reopen')
         sys.exit(0)
@@ -509,16 +543,18 @@ try:
     user32.SendMessageW(child, 0x0113, 0xD1A3, 0)  # repaint after the rotary gesture
     assert_painted(child, 402)
     assert_fader(child, controller, 12, 50, 314, 608, 402)
-    for x, tab in ((555, 510), (665, 618), (775, 726), (917, 834)):
+    for x, tab in ((555, 510), (665, 618), (812, 726), (956, 906)):
         click(child, x, 29)
         assert_painted(child, tab)
         if tab == 510:
             assert_fader(child, controller, 20, 532, 731, 167, tab)
             assert_fader(child, controller, 21, 773, 972, 167, tab)
-        if tab == 618:
+        if tab == 906:
             assert_fader(child, controller, 43, 735, 951, 408, tab)
             click(child, 850, 568)  # Analyze valves, isolated DSP calibration
             assert_painted(child, tab)
+    click(child, 812, 29)
+    wait_painted(child, 726)
     # The factory preset starts with Soundstage enabled. Exercise enabling from off.
     assert method(controller, 9, i32, i32, ptr)(controller, 48, c.byref(info)) == 0
     assert method(controller, 15, i32, u32, c.c_double)(controller, info.id, 0.0) == 0
@@ -531,15 +567,15 @@ try:
     assert method(controller, 9, i32, i32, ptr)(controller, 50, c.byref(info)) == 0
     assert method(controller, 14, c.c_double, u32)(controller, info.id) > 0.8
     for index in range(49, 54):
-        assert_fader(child, controller, index, 615, 935, 224 + (index - 49) * 106, 834)
+        assert_fader(child, controller, index, 615, 935, 224 + (index - 49) * 106, 726)
     user32.SendMessageW(child, 0x0113, 0xD1A3, 0)
-    assert_painted(child, 834)
+    assert_painted(child, 726)
     assert method(view, 5, i32)(view) == 0
     assert user32.SetWindowTextW(parent, 'VST Effect Configuration')
     assert method(view, 4, i32, ptr, c.c_char_p)(view, parent, b'HWND') == 0, f'Editor reopen failed: {ui_last_error()!r}'
     child = user32.GetWindow(parent, 5)
     assert child, 'Editor reopen did not create HWND'
-    wait_painted(child,834)
+    wait_painted(child,726)
     pump()
     for slot in (ICON_SMALL, ICON_BIG):
         changed = user32.SendMessageW(parent, WM_GETICON, slot, 0)

@@ -82,11 +82,11 @@ static const Def P[N]={
  {"wtaFocus","WTA Focus","%",0,100,100,0},{"phaseMotion","Phase Motion","%",0,100,5,0},
  {"hfTone","HF Tone","%",0,100,5,0},{"pulseColor","Pulse Color","%",0,100,100,0},
  {"spatialEnabled","Soundstage Enabled","",0,1,1,1},
- {"spatialAmount","Soundstage Amount","%",0,100,100,0},
- {"spatialWidth","Soundstage Width","%",0,100,88.75,0},
- {"spatialDepth","Soundstage Depth","%",0,100,70.3125,0},
- {"spatialDetail","Soundstage Detail","%",0,100,50.3125,0},
- {"spatialCenter","Soundstage Center Focus","%",0,100,100,0}
+ {"spatialAmount","Soundstage Amount","%",0,100,50,0},
+ {"spatialWidth","Soundstage Width","%",0,100,60,0},
+ {"spatialDepth","Soundstage Depth","%",0,100,70,0},
+ {"spatialDetail","Soundstage Detail","%",0,100,100,0},
+ {"spatialCenter","Soundstage Center Focus","%",0,100,50,0}
 };
 static double clamp(double x){return !isfinite(x)?0:(x<0?0:(x>1?1:x));}
 static double plain(int i,double x){double p=P[i].lo+clamp(x)*(P[i].hi-P[i].lo);return P[i].steps?floor(p+0.5):p;}
@@ -129,7 +129,7 @@ static int is_ctrl(const char *x){return uidmatch(x,0xDCD7BBE3,0x7742448D,0xA874
 
 typedef struct {Obj component,audio;atomic_uint refs;void*dsp,*spatial;double rate;double values[N],applied[N];OutputMeter meter;MeterLink link;} Processor;
 typedef struct View View;
-typedef struct {Obj iface;atomic_uint refs;double values[N];void*handler;View*views;MeterLink link;} Controller;
+typedef struct {Obj iface;atomic_uint refs;double values[N];void*handler;View*views;MeterLink link;MeterHistory received;} Controller;
 #define PROC(i) ((Processor*)(i))
 #define FROM_AUDIO(i) ((Processor*)((char*)(i)-offsetof(Processor,audio)))
 static const void* cvt[14], *avt[11], *evt[18], *fvt[7];
@@ -476,13 +476,13 @@ static void view_timer(View*v){
     }
     /* A proxy can re-enter the host during notify, including removing the view. */
     view_add(v);v->painting=1;
-    uint64_t packet=meter_read(&v->controller->link);
+    const MeterHistory*history=meter_read(&v->controller->link);
     if(!v->detach_pending&&v->page==0){
         LARGE_INTEGER now;QueryPerformanceCounter(&now);
         double dt=v->meter_tick.QuadPart?(double)(now.QuadPart-v->meter_tick.QuadPart)/v->meter_frequency.QuadPart:0.016;
         v->meter_tick=now;
         double left,right;
-        meter_levels(&v->meter,packet,dt,&left,&right);
+        meter_levels(&v->meter,history,dt,&left,&right);
         if(live_ui_meter_tick(v->editor,left,right,dt))v->dirty=1;
     }
     v->painting=0;
@@ -586,6 +586,11 @@ static void view_laptop(View*v,int safer){
     view_apply_preset(v,values);v->preset_status=safer?6:5;
 }
 static void view_preset_action(View*v,int action){
+    if(action==59){
+        double values[N];defaults(values);
+        view_apply_preset(v,values);
+        v->harmonic_status=0;v->preset_status=8;v->focused=-1;v->dirty=1;return;
+    }
     if(action==58){
         /* Calibration uses a private DLM Tube; never the audio-thread engine. */
         double settings[18];const double *values=v->controller->values;
@@ -706,7 +711,7 @@ static LRESULT CALLBACK view_window_proc(HWND hwnd,UINT message,WPARAM wp,LPARAM
         }
         case WM_KEYDOWN:
             if(wp==VK_TAB&&(GetKeyState(VK_CONTROL)&0x8000)){
-                if(((uint32_t)lp&0x40000000u)==0){static const uint32_t next[]={2,0,3,4,1};view_select_tab(v,next[v->page]);}
+                if(((uint32_t)lp&0x40000000u)==0){static const uint32_t next[]={2,3,4,0,1};view_select_tab(v,next[v->page]);}
                 return 0;
             }
             if(wp==VK_SPACE&&v->focused>=0&&v->focused<N&&view_is_toggle(v->focused)){
@@ -893,14 +898,15 @@ static R CALL create(void*i,const char*cid,const char*name,void**out){(void)i;if
     if(!is_unknown(name)&&!is_component(name)&&!is_audio(name)&&!is_meter_link(name))return E_NOIF;
     Processor*p=calloc(1,sizeof *p);if(!p)return FAIL;p->component.vt=cvt;p->audio.vt=avt;atomic_init(&p->refs,1);
     defaults(p->values);for(int j=0;j<N;j++)p->applied[j]=-1;p->rate=48000;
-    atomic_init(&p->meter.packet,0);
-    p->link=(MeterLink){.iface={meter_vt},.owner=p,.source=&p->meter};
+    meter_init(&p->meter.history);
+    p->link=(MeterLink){.iface={meter_vt},.owner=p,.source=&p->meter.history};
     *out=is_meter_link(name)?(void*)&p->link:is_audio(name)?(void*)&p->audio:(void*)&p->component;return OK;
   }
   if(!memcmp(cid,ctrl,16)){
     if(!is_unknown(name)&&!is_ctrl(name)&&!is_meter_link(name))return E_NOIF;
     Controller*c=calloc(1,sizeof *c);if(!c)return FAIL;c->iface.vt=evt;atomic_init(&c->refs,1);defaults(c->values);
-    c->link=(MeterLink){.iface={meter_vt},.owner=c};
+    meter_init(&c->received);
+    c->link=(MeterLink){.iface={meter_vt},.owner=c,.received=&c->received};
     *out=is_meter_link(name)?(void*)&c->link:(void*)c;return OK;
   }return E_NOIF;
 }
